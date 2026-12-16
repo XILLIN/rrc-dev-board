@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Reruncommu Dev Board — Post-it Roadmap (Por &amp; Syn)</title>
+  <title>Reruncommu Dev Board — Post-it Roadmap (Por · Syn · Moomin)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Mali:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -22,7 +22,7 @@
           <h1 id="boardTitle" class="board-title" contenteditable="true" spellcheck="false" title="คลิกเพื่อแก้ชื่อบอร์ด">Reruncommu Dev Board</h1>
           <span id="saveStatus" class="save-badge" title="ข้อมูลบันทึกอัตโนมัติในเบราว์เซอร์">● บันทึกแล้ว</span>
         </div>
-        <p id="boardSubtitle" class="board-subtitle">แยกบอร์ดตามหน้าที่: Por (UX/UI) · Syn (Backend / SQL / Performance)</p>
+        <p id="boardSubtitle" class="board-subtitle">แยกบอร์ดตามหน้าที่: Por (UX/UI) · Syn (Backend/SQL/Perf) · Moomin (3D Asset &amp; Model)</p>
       </div>
     </div>
 
@@ -170,27 +170,28 @@
           <input type="text" id="cardTitleInput" class="note-title-input" placeholder="เช่น ระบบแจ้งเตือนรีเซิร์ฟ, แก้บั๊กการาจ..." required />
         </div>
 
-        <div class="form-grid">
-          <div class="form-field">
-            <label for="cardOwnerSelect">บอร์ด / เจ้าของสคริปต์</label>
-            <select id="cardOwnerSelect">
-              <option value="por">🎨 Por — UX / UI &amp; Visual</option>
-              <option value="syn">⚙️ Syn — Backend / SQL / Performance</option>
-              <option value="coop">🤝 Por × Syn — งานร่วม (แสดงทั้ง 2 บอร์ด)</option>
-            </select>
+        <div class="form-field">
+          <label>บอร์ด / เจ้าของสคริปต์ (เลือกได้มากกว่า 1 คนสำหรับงานร่วม)</label>
+          <div class="owner-checkbox-group" id="cardOwnerCheckboxes">
+            <label class="owner-check-pill pill-por"><input type="checkbox" value="por" /> 🎨 Por — UX / UI</label>
+            <label class="owner-check-pill pill-syn"><input type="checkbox" value="syn" /> ⚙️ Syn — Backend / SQL / Perf</label>
+            <label class="owner-check-pill pill-moomin"><input type="checkbox" value="moomin" /> 🧊 Moomin — 3D Asset &amp; Model</label>
           </div>
+        </div>
+
+        <div class="form-grid">
           <div class="form-field">
             <label for="cardColumnSelect">สถานะ (คอลัมน์)</label>
             <select id="cardColumnSelect"></select>
           </div>
           <div class="form-field">
             <label for="cardCategoryInput">หมวดหมู่โฟลเดอร์</label>
-            <input type="text" id="cardCategoryInput" list="categoryDatalist" placeholder="เช่น PZ_Dynamic_Core, Syntex_Vehicle_Core" />
+            <input type="text" id="cardCategoryInput" list="categoryDatalist" placeholder="เช่น PZ_Dynamic_Core, RRC_Model" />
             <datalist id="categoryDatalist"></datalist>
           </div>
           <div class="form-field">
             <label for="cardResourceInput">Resource / โฟลเดอร์</label>
-            <input type="text" id="cardResourceInput" placeholder="เช่น [Syntex_Vehicle_Core] / RR_garage" />
+            <input type="text" id="cardResourceInput" placeholder="เช่น [RRC_Model] / MM_Skin_Skeleton" />
           </div>
           <div class="form-field">
             <label for="cardPrioritySelect">ความสำคัญ</label>
@@ -204,21 +205,28 @@
             <label for="cardDateInput">อัปเดตล่าสุด</label>
             <input type="date" id="cardDateInput" />
           </div>
-        </div>
-
-        <div class="form-grid">
-          <div class="form-field">
-            <label for="cardPorRoleInput">🎨 หน้าที่ฝั่ง Por (UX / UI)</label>
-            <input type="text" id="cardPorRoleInput" placeholder="เช่น ออกแบบ HUD, SVG, เมนู, ไอคอน..." />
-          </div>
-          <div class="form-field">
-            <label for="cardSynRoleInput">⚙️ หน้าที่ฝั่ง Syn (Backend / SQL / Perf)</label>
-            <input type="text" id="cardSynRoleInput" placeholder="เช่น Server validation, SQL, Cache, Anti-cheat..." />
-          </div>
           <div class="form-field">
             <label for="cardCommandsInput">⌨️ คำสั่ง &amp; ปุ่มลัด</label>
             <input type="text" id="cardCommandsInput" placeholder="เช่น [F6], /admin, /impoundveh" />
           </div>
+        </div>
+
+        <div class="form-grid three-col">
+          <div class="form-field">
+            <label for="cardPorRoleInput">🎨 หน้าที่ฝั่ง Por (UX / UI)</label>
+            <input type="text" id="cardPorRoleInput" placeholder="เช่น HUD, SVG, เมนู, ไอคอน..." />
+          </div>
+          <div class="form-field">
+            <label for="cardSynRoleInput">⚙️ หน้าที่ฝั่ง Syn (Backend / SQL)</label>
+            <input type="text" id="cardSynRoleInput" placeholder="เช่น Server, SQL, Cache, AC..." />
+          </div>
+          <div class="form-field">
+            <label for="cardMoominRoleInput">🧊 หน้าที่ฝั่ง Moomin (3D / Model)</label>
+            <input type="text" id="cardMoominRoleInput" placeholder="เช่น โมเดล .ydr/.ydd, พร็อพ, แมพ..." />
+          </div>
+        </div>
+
+        <div class="form-grid">
           <div class="form-field">
             <label for="cardDatabaseInput">🗄️ ฐานข้อมูล / แคช (SQL / Storage)</label>
             <input type="text" id="cardDatabaseInput" placeholder="เช่น MariaDB: owned_vehicles, KVP, RAM Cache" />
@@ -227,10 +235,11 @@
             <label for="cardPerfInput">⚡ Performance &amp; Security</label>
             <input type="text" id="cardPerfInput" placeholder="เช่น 0.00ms Idle, Rate-limit, SafeRPC..." />
           </div>
-          <div class="form-field">
-            <label for="cardExportsInput">🔌 Exports &amp; การเชื่อมโยง</label>
-            <input type="text" id="cardExportsInput" placeholder="เช่น Server: SetWorld, Client: OpenMenu" />
-          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="cardExportsInput">🔌 Exports &amp; การเชื่อมโยง</label>
+          <input type="text" id="cardExportsInput" placeholder="เช่น Server: SetWorld, Client: OpenMenu" />
         </div>
 
         <div class="form-field">

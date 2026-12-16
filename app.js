@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  const STORAGE_KEY = "rrc_postit_board_v3";
+  const STORAGE_KEY = "rrc_postit_board_v4";
   const NOTE_COLORS = [
     { id: "yellow", label: "เหลือง" },
     { id: "pink", label: "ชมพู" },
@@ -12,16 +12,17 @@
   ];
 
   const OWNER_META = {
-    por: { label: "Por · UX/UI", icon: "🎨", cls: "owner-por", assignee: "Por" },
-    syn: { label: "Syn · Backend/SQL", icon: "⚙️", cls: "owner-syn", assignee: "Syn" },
-    coop: { label: "Por × Syn", icon: "🤝", cls: "owner-coop", assignee: "Por × Syn" }
+    por: { label: "Por · UX/UI", short: "Por", icon: "🎨", cls: "owner-por" },
+    syn: { label: "Syn · Backend/SQL", short: "Syn", icon: "⚙️", cls: "owner-syn" },
+    moomin: { label: "Moomin · 3D/Model", short: "Moomin", icon: "🧊", cls: "owner-moomin" }
   };
 
   const BOARDS = window.RRC_BOARDS_META || [
     { id: "all", name: "ภาพรวมทั้งหมด", shortName: "ทั้งหมด", icon: "🌐", accent: "#2563eb", roleSummary: "" },
     { id: "por", name: "บอร์ด Por — UX / UI", shortName: "Por (UX/UI)", icon: "🎨", accent: "#ec4899", roleSummary: "" },
     { id: "syn", name: "บอร์ด Syn — Backend & SQL", shortName: "Syn (Backend/SQL)", icon: "⚙️", accent: "#0ea5e9", roleSummary: "" },
-    { id: "coop", name: "งานร่วม — Por × Syn", shortName: "ร่วมกัน", icon: "🤝", accent: "#8b5cf6", roleSummary: "" }
+    { id: "moomin", name: "บอร์ด Moomin — 3D Asset & Model", shortName: "Moomin (3D/Model)", icon: "🧊", accent: "#ea580c", roleSummary: "" },
+    { id: "coop", name: "งานร่วม (Team)", shortName: "งานร่วม (Team)", icon: "🤝", accent: "#8b5cf6", roleSummary: "" }
   ];
 
   // State
@@ -107,7 +108,7 @@
     modalDeleteBtn: document.getElementById("modalDeleteBtn"),
     cardIdInput: document.getElementById("cardIdInput"),
     cardTitleInput: document.getElementById("cardTitleInput"),
-    cardOwnerSelect: document.getElementById("cardOwnerSelect"),
+    cardOwnerCheckboxes: document.getElementById("cardOwnerCheckboxes"),
     cardColumnSelect: document.getElementById("cardColumnSelect"),
     cardCategoryInput: document.getElementById("cardCategoryInput"),
     categoryDatalist: document.getElementById("categoryDatalist"),
@@ -116,6 +117,7 @@
     cardDateInput: document.getElementById("cardDateInput"),
     cardPorRoleInput: document.getElementById("cardPorRoleInput"),
     cardSynRoleInput: document.getElementById("cardSynRoleInput"),
+    cardMoominRoleInput: document.getElementById("cardMoominRoleInput"),
     cardCommandsInput: document.getElementById("cardCommandsInput"),
     cardDatabaseInput: document.getElementById("cardDatabaseInput"),
     cardPerfInput: document.getElementById("cardPerfInput"),
@@ -178,21 +180,32 @@
     return `${parseInt(parts[2], 10)} ${months[parseInt(parts[1], 10) - 1] || parts[1]}`;
   }
 
-  function normalizeOwner(card) {
-    if (card.owner && OWNER_META[card.owner]) return card.owner;
-    const a = String(card.assignee || "").toLowerCase();
-    if (a.includes("por") && a.includes("syn")) return "coop";
-    if (a.includes("por")) return "por";
-    if (a.includes("syn")) return "syn";
-    return "coop";
+  function getCardOwners(card) {
+    if (Array.isArray(card.owners) && card.owners.length > 0) {
+      const valid = card.owners.filter((o) => OWNER_META[o]);
+      if (valid.length > 0) return valid;
+    }
+    if (card.owner === "coop") return ["por", "syn"];
+    if (card.owner && OWNER_META[card.owner]) return [card.owner];
+    return ["por", "syn"];
+  }
+
+  function renderOwnerBadgesHtml(owners, compact) {
+    return owners
+      .map((key) => {
+        const m = OWNER_META[key];
+        if (!m) return "";
+        const text = compact && owners.length > 1 ? m.short : m.label;
+        return `<span class="owner-badge ${m.cls}">${m.icon} ${escapeHtml(text)}</span>`;
+      })
+      .join("");
   }
 
   function cardBelongsToBoard(card, boardId) {
-    const owner = normalizeOwner(card);
+    const owners = getCardOwners(card);
     if (boardId === "all") return true;
-    if (boardId === "por") return owner === "por" || owner === "coop";
-    if (boardId === "syn") return owner === "syn" || owner === "coop";
-    if (boardId === "coop") return owner === "coop";
+    if (boardId === "coop") return owners.length > 1;
+    if (OWNER_META[boardId]) return owners.includes(boardId);
     return true;
   }
 
@@ -283,10 +296,12 @@
         card.assignee,
         card.porRole,
         card.synRole,
+        card.moominRole,
         card.commands,
         card.database,
         card.perfSecurity,
         card.exports,
+        ...getCardOwners(card),
         ...(card.checklist || []).map((i) => i.text)
       ]
         .join(" ")
@@ -361,8 +376,8 @@
     const doneCount = doneColId ? boardCards.filter((c) => c.columnId === doneColId).length : 0;
     const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
 
-    els.progressLabel.textContent = activeMeta.id === "all" ? "ความคืบหน้าทั้งเซิร์ฟ" : `ความคืบหน้า ${activeMeta.shortName}`;
-    els.progressText.textContent = `เสร็จแล้ว ${doneCount} / ${total} ระบบ (${pct}%)`;
+    els.progressLabel.textContent = activeMeta.id === "all" ? "ความคืบหน้าทั้งเซิร์ฟ" : activeMeta.shortName;
+    els.progressText.textContent = `เสร็จแล้ว ${doneCount}/${total} (${pct}%)`;
     els.progressFill.style.width = `${pct}%`;
   }
 
@@ -415,8 +430,7 @@
     const allDone = checklist.length > 0 && doneItems === checklist.length;
     const isInDoneCol = card.columnId === doneColId;
 
-    const ownerKey = normalizeOwner(card);
-    const ownerInfo = OWNER_META[ownerKey] || OWNER_META.coop;
+    const owners = getCardOwners(card);
 
     let priorityHtml = "";
     if (card.priority === "high") {
@@ -425,12 +439,14 @@
       priorityHtml = `<span class="priority-badge priority-low">🌿 ชิล</span>`;
     }
 
-    // Highlight role-specific summary when viewing Por or Syn board
+    // Highlight role-specific summary when viewing Por, Syn or Moomin board
     let roleFocusHtml = "";
     if (state.activeBoard === "por" && card.porRole && !/^ไม่มี/.test(card.porRole.trim())) {
       roleFocusHtml = `<div class="card-role-focus focus-por"><strong>🎨 ฝั่ง Por:</strong> ${escapeHtml(card.porRole)}</div>`;
     } else if (state.activeBoard === "syn" && card.synRole && !/^ไม่มี/.test(card.synRole.trim())) {
       roleFocusHtml = `<div class="card-role-focus focus-syn"><strong>⚙️ ฝั่ง Syn:</strong> ${escapeHtml(card.synRole)}</div>`;
+    } else if (state.activeBoard === "moomin" && card.moominRole && !/^ไม่มี/.test(card.moominRole.trim())) {
+      roleFocusHtml = `<div class="card-role-focus focus-moomin"><strong>🧊 ฝั่ง Moomin:</strong> ${escapeHtml(card.moominRole)}</div>`;
     }
 
     return `
@@ -442,7 +458,7 @@
       >
         <div class="card-top-row">
           <div class="card-badges">
-            <span class="owner-badge ${ownerInfo.cls}">${ownerInfo.icon} ${escapeHtml(ownerInfo.label)}</span>
+            ${renderOwnerBadgesHtml(owners, true)}
             ${card.category ? `<span class="cat-badge">${escapeHtml(card.category)}</span>` : ""}
             ${priorityHtml}
           </div>
@@ -732,8 +748,7 @@
   }
 
   function renderDetailReader(card) {
-    const ownerKey = normalizeOwner(card);
-    const ownerInfo = OWNER_META[ownerKey] || OWNER_META.coop;
+    const owners = getCardOwners(card);
     const col = state.columns.find((c) => c.id === card.columnId);
 
     const priorityLabel =
@@ -744,7 +759,7 @@
         : `<span class="cat-badge">⚡ ปกติ</span>`;
 
     els.detailMetaStrip.innerHTML = `
-      <span class="owner-badge ${ownerInfo.cls}">${ownerInfo.icon} ${escapeHtml(ownerInfo.label)}</span>
+      ${renderOwnerBadgesHtml(owners, false)}
       ${card.category ? `<span class="cat-badge">${escapeHtml(card.category)}</span>` : ""}
       ${col ? `<span class="cat-badge">${escapeHtml(col.emoji)} ${escapeHtml(col.title)}</span>` : ""}
       ${priorityLabel}
@@ -757,21 +772,25 @@
       ? `<span class="detail-resource-chip">📁 ${escapeHtml(card.resource)}</span>`
       : "";
 
-    // Role Split Boxes (Por UX/UI vs Syn Backend/SQL)
-    const hasPor = card.porRole && card.porRole.trim();
-    const hasSyn = card.synRole && card.synRole.trim();
-    if (hasPor || hasSyn) {
+    // Role Split Boxes (Por UX/UI, Syn Backend/SQL, Moomin 3D/Model)
+    const roleBoxes = [
+      { key: "por", cls: "role-por", title: "🎨 หน้าที่ฝั่ง Por (UX / UI & Visual)", text: card.porRole },
+      { key: "syn", cls: "role-syn", title: "⚙️ หน้าที่ฝั่ง Syn (Backend / SQL / Perf)", text: card.synRole },
+      { key: "moomin", cls: "role-moomin", title: "🧊 หน้าที่ฝั่ง Moomin (3D Asset & Model)", text: card.moominRole }
+    ].filter((r) => (r.text && r.text.trim()) || owners.includes(r.key));
+
+    if (roleBoxes.length > 0) {
       els.detailRolesGrid.classList.remove("hidden");
-      els.detailRolesGrid.innerHTML = `
-        <div class="role-box role-por">
-          <div class="role-box-title">🎨 หน้าที่ฝั่ง Por (UX / UI &amp; Visual)</div>
-          <div class="role-box-text">${escapeHtml(hasPor ? card.porRole : "—")}</div>
-        </div>
-        <div class="role-box role-syn">
-          <div class="role-box-title">⚙️ หน้าที่ฝั่ง Syn (Backend / SQL / Performance)</div>
-          <div class="role-box-text">${escapeHtml(hasSyn ? card.synRole : "—")}</div>
-        </div>
-      `;
+      els.detailRolesGrid.innerHTML = roleBoxes
+        .map(
+          (r) => `
+          <div class="role-box ${r.cls}">
+            <div class="role-box-title">${r.title}</div>
+            <div class="role-box-text">${escapeHtml(r.text && r.text.trim() ? r.text : "—")}</div>
+          </div>
+        `
+        )
+        .join("");
     } else {
       els.detailRolesGrid.classList.add("hidden");
       els.detailRolesGrid.innerHTML = "";
@@ -856,11 +875,31 @@
       .join("");
   }
 
+  function setOwnerCheckboxes(owners) {
+    const set = new Set(owners);
+    els.cardOwnerCheckboxes.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+      cb.checked = set.has(cb.value);
+    });
+  }
+
+  function getSelectedOwnersFromForm() {
+    const checked = [];
+    els.cardOwnerCheckboxes.querySelectorAll('input[type="checkbox"]:checked').forEach((cb) => {
+      checked.push(cb.value);
+    });
+    return checked.length > 0 ? checked : ["por", "syn"];
+  }
+
+  function getDefaultOwnersForActiveBoard() {
+    if (OWNER_META[state.activeBoard]) return [state.activeBoard];
+    return ["por", "syn"];
+  }
+
   function fillEditFormFromCard(card, defaultColId) {
     if (card) {
       els.cardIdInput.value = card.id;
       els.cardTitleInput.value = card.title || "";
-      els.cardOwnerSelect.value = normalizeOwner(card);
+      setOwnerCheckboxes(getCardOwners(card));
       populateColumnSelect(els.cardColumnSelect, card.columnId);
       els.cardCategoryInput.value = card.category || "";
       els.cardResourceInput.value = card.resource || "";
@@ -868,6 +907,7 @@
       els.cardDateInput.value = card.updatedAt || todayIso();
       els.cardPorRoleInput.value = card.porRole || "";
       els.cardSynRoleInput.value = card.synRole || "";
+      els.cardMoominRoleInput.value = card.moominRole || "";
       els.cardCommandsInput.value = card.commands || "";
       els.cardDatabaseInput.value = card.database || "";
       els.cardPerfInput.value = card.perfSecurity || "";
@@ -875,11 +915,10 @@
       els.cardDescInput.value = card.description || "";
       els.modalDeleteBtn.classList.remove("hidden");
     } else {
-      const defaultOwner = state.activeBoard === "por" ? "por" : state.activeBoard === "syn" ? "syn" : "coop";
       const targetCol = defaultColId || (state.columns[0] && state.columns[0].id) || "";
       els.cardIdInput.value = "";
       els.cardTitleInput.value = "";
-      els.cardOwnerSelect.value = defaultOwner;
+      setOwnerCheckboxes(getDefaultOwnersForActiveBoard());
       populateColumnSelect(els.cardColumnSelect, targetCol);
       els.cardCategoryInput.value = "";
       els.cardResourceInput.value = "";
@@ -887,6 +926,7 @@
       els.cardDateInput.value = todayIso();
       els.cardPorRoleInput.value = "";
       els.cardSynRoleInput.value = "";
+      els.cardMoominRoleInput.value = "";
       els.cardCommandsInput.value = "";
       els.cardDatabaseInput.value = "";
       els.cardPerfInput.value = "";
@@ -999,17 +1039,18 @@
       return;
     }
 
-    const defaultOwner = state.activeBoard === "por" ? "por" : state.activeBoard === "syn" ? "syn" : "coop";
-    const ownerInfo = OWNER_META[defaultOwner];
+    const defaultOwners = getDefaultOwnersForActiveBoard();
+    const ownerNames = defaultOwners.map((k) => OWNER_META[k].short).join(" × ");
 
     state.cards.push({
       id: uid("card"),
       columnId: colId,
-      owner: defaultOwner,
+      owners: defaultOwners,
       title,
       description: "",
-      porRole: defaultOwner === "por" ? "ออกแบบและพัฒนา UX / UI" : "",
-      synRole: defaultOwner === "syn" ? "ดูแล Backend / SQL / Performance" : "",
+      porRole: defaultOwners.includes("por") ? "ออกแบบและพัฒนา UX / UI" : "",
+      synRole: defaultOwners.includes("syn") ? "ดูแล Backend / SQL / Performance" : "",
+      moominRole: defaultOwners.includes("moomin") ? "ปั้นและจัดการ 3D Asset & Model" : "",
       commands: "",
       database: "",
       perfSecurity: "",
@@ -1018,7 +1059,6 @@
       category: "",
       resource: "",
       priority: "normal",
-      assignee: ownerInfo.assignee,
       pinned: false,
       rotation: randomRotation(),
       checklist: [],
@@ -1028,7 +1068,7 @@
     openComposerColId = null;
     saveState();
     renderAll();
-    showToast(`แปะ Post-it ลงบอร์ด ${ownerInfo.assignee} เรียบร้อย 📌`);
+    showToast(`แปะ Post-it ลงบอร์ด ${ownerNames} เรียบร้อย 📌`);
   }
 
   // =========================================================================
@@ -1449,17 +1489,16 @@
       const title = els.cardTitleInput.value.trim();
       if (!title) return;
 
-      const ownerKey = els.cardOwnerSelect.value || "coop";
-      const ownerInfo = OWNER_META[ownerKey] || OWNER_META.coop;
+      const owners = getSelectedOwnersFromForm();
 
       const payload = {
-        owner: ownerKey,
-        assignee: ownerInfo.assignee,
+        owners,
         columnId: els.cardColumnSelect.value,
         title,
         description: els.cardDescInput.value.trim(),
         porRole: els.cardPorRoleInput.value.trim(),
         synRole: els.cardSynRoleInput.value.trim(),
+        moominRole: els.cardMoominRoleInput.value.trim(),
         commands: els.cardCommandsInput.value.trim(),
         database: els.cardDatabaseInput.value.trim(),
         perfSecurity: els.cardPerfInput.value.trim(),
