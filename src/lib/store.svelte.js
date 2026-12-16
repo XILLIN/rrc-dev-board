@@ -355,7 +355,8 @@ function createAppStore() {
         id: `eq.${authUser.id}`
       });
     } catch {}
-    return {
+
+    const resolved = {
       id: authUser.id,
       email: authUser.email,
       displayName: prof?.display_name || meta.display_name || (authUser.email || 'User').split('@')[0],
@@ -364,6 +365,25 @@ function createAppStore() {
       avatarColor: prof?.avatar_color || meta.avatar_color || '#007aff',
       isCloud: true
     };
+
+    // Ensure profile row exists in public.profiles (e.g. after email-confirmed first login)
+    if (!prof) {
+      try {
+        await supabaseRest.rest.upsert(
+          'profiles',
+          {
+            id: resolved.id,
+            display_name: resolved.displayName,
+            role_tag: resolved.roleTag,
+            avatar_emoji: resolved.avatarEmoji,
+            avatar_color: resolved.avatarColor
+          },
+          'id'
+        );
+      } catch {}
+    }
+
+    return resolved;
   }
 
   async function loadBoardRelations(board) {
