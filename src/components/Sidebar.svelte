@@ -1,5 +1,6 @@
 <script>
   import { store } from '../lib/store.svelte.js';
+  import { pwa } from '../lib/pwa.svelte.js';
 
   function closeSidebar() {
     if (window.innerWidth <= 960) {
@@ -131,6 +132,15 @@
         onclick={() => { store.mobileSidebarOpen = false; store.ui.activityModalOpen = true; }}
       >
         <span>📜</span> ประวัติอัปเดตบอร์ด
+      </button>
+    {/if}
+    {#if pwa.showInstallButton}
+      <button
+        type="button"
+        class="sidebar-nav-btn"
+        onclick={() => { store.mobileSidebarOpen = false; pwa.triggerInstall(); }}
+      >
+        <span>📲</span> บันทึกเป็นแอพ (iOS / Android)
       </button>
     {/if}
   </div>

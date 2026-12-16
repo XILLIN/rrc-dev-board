@@ -1,6 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { store, BOARD_TEMPLATES } from './lib/store.svelte.js';
+  import { pwa } from './lib/pwa.svelte.js';
   import AuthScreen from './components/AuthScreen.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import Topbar from './components/Topbar.svelte';
@@ -8,8 +9,10 @@
   import CardModal from './components/CardModal.svelte';
   import ThemeStudio from './components/ThemeStudio.svelte';
   import BoardModals from './components/BoardModals.svelte';
+  import InstallModal from './components/InstallModal.svelte';
 
   onMount(() => {
+    pwa.init();
     store.bootstrap();
   });
 
@@ -26,6 +29,7 @@
       store.ui.columnModal.open = false;
       store.ui.activityModalOpen = false;
       store.ui.profileModalOpen = false;
+      pwa.guideOpen = false;
     }
   }
 
@@ -152,6 +156,7 @@
 {/if}
 
 <BoardModals />
+<InstallModal />
 
 <div class="toast-container" aria-live="polite">
   {#each store.toasts as t (t.id)}

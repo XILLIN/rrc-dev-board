@@ -1,5 +1,6 @@
 <script>
   import { store, AVATAR_PRESETS } from '../lib/store.svelte.js';
+  import { pwa } from '../lib/pwa.svelte.js';
 
   let tab = $state('login'); // 'login' | 'register' | 'forgot'
   let errorMsg = $state('');
@@ -515,6 +516,10 @@
     <div class="auth-mode-footer">
       <span class="auth-mode-dot" class:online={store.cloud.configured}></span>
       <span>{store.cloud.configured ? 'เชื่อมต่อฐานข้อมูล Cloud พร้อมใช้งาน' : 'โหมด Local (เก็บข้อมูลบนอุปกรณ์นี้)'}</span>
+      {#if pwa.showInstallButton}
+        <span>·</span>
+        <button type="button" class="btn-link" onclick={() => pwa.triggerInstall()}>📲 บันทึกเป็นแอพ</button>
+      {/if}
     </div>
   </div>
 </div>
