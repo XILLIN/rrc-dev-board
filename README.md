@@ -1,16 +1,26 @@
-# Reruncommu Dev Board (Post-it Trello Roadmap)
+# Reruncommu Studio — Svelte 5 Liquid Glass Post-it Workspace
 
-บอร์ด Post-it สไตล์ Trello สำหรับติดตามสถานะการพัฒนาระบบเซิร์ฟเวอร์ (Static Web — พร้อม Deploy บน GitHub Pages)
+แอพบอร์ด Post-it สไตล์ Trello สร้างด้วย **Svelte 5 (Runes) + Vite 6 + Apple Liquid Glass Design + Supabase Realtime**
 
 ## ฟีเจอร์หลัก
-- การ์ดสไตล์กระดาษ Post-it 6 สี พร้อมเทปใส หมุดปัก และมุมกระดาษพับ
-- ลากวางข้ามคอลัมน์ / เรียงลำดับการ์ดได้อิสระแบบ Trello
-- รายละเอียดการ์ดครบ: หมวดหมู่, โฟลเดอร์ Resource, ผู้รับผิดชอบ, ความสำคัญ และ Checklist
-- ค้นหาและกรองตามหมวดหมู่ / สีโน้ต + แถบความคืบหน้าภาพรวม
-- ธีมพื้นหลัง 3 แบบ: สตูดิโอ, กระดานไม้ก๊อก, โหมดมืด
-- บันทึกอัตโนมัติใน `localStorage` และรองรับ Export / Import JSON
+- **Liquid Glass Design**: Floating Glass Sidebar, Pill Toolbar, Specular Rim Highlights, Ambient Light Orbs และ Post-it กระดาษสีพาสเทลคมชัดอ่านง่าย (รองรับ Accessibility: Reduce Transparency / Contrast / Motion)
+- **Login & Register**: รองรับทั้งโหมด Local ใช้งานทันที และ Supabase Auth + RLS
+- **Multi-Board & Team Invite Code**: สร้างได้หลายบอร์ดพร้อม 4 เทมเพลตคอลัมน์ + แชร์รหัสเชิญ (`Invite Code`) ให้ทีมเข้ามาร่วมงาน
+- **Por (UX/UI) · Syn (Backend/SQL/Perf) · Moomin (3D/Model)**: บอร์ดหลักครบ 53 ระบบ (13 หมวด / 84 โฟลเดอร์) พร้อมหน้า Detail Reader 3 ฝ่าย
+- **Theme Studio (Live Preview)**: 6 ธีมสำเร็จรูป + สร้างธีมใหม่ได้เองแบบเห็นผลสดทันที
 
-## วิธีเปิดใช้งานบน GitHub Pages
-1. ไปที่ **Settings → Pages** ของ Repository นี้
-2. ตรง **Build and deployment → Source** เลือก **Deploy from a branch**
-3. เลือก Branch `main` และโฟลเดอร์ `/ (root)` แล้วกด **Save**
+## การรันบนเครื่อง (Local Dev)
+```bash
+cp .env.example .env
+# ใส่ VITE_SUPABASE_URL และ VITE_SUPABASE_ANON_KEY ใน .env (หรือปล่อยว่างเพื่อใช้โหมด Local)
+npm install
+npm run dev
+```
+
+## การ Deploy ขึ้น GitHub Pages + `.env` Secrets
+โปรเจกต์มี GitHub Actions Workflow ใน `.github/workflows/deploy.yml` พร้อมใช้งานแล้ว:
+1. ไปที่ GitHub Repo → **Settings → Pages** → เลือก Source เป็น **GitHub Actions**
+2. ไปที่ **Settings → Secrets and variables → Actions** → เพิ่ม:
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY`
+3. ทุกครั้งที่ `git push` ขึ้น `main` ระบบจะ `npm run build` พร้อมฉีดค่า `.env` อัตโนมัติโดยไม่ต้อง Commit ไฟล์ `.env` ขึ้น Repo!

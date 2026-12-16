@@ -1,4 +1,4 @@
-window.RRC_BOARDS_META = [
+export const RRC_BOARDS_META = [
   {
     id: "all",
     name: "ภาพรวมทั้งเซิร์ฟเวอร์",
@@ -41,7 +41,7 @@ window.RRC_BOARDS_META = [
   }
 ];
 
-window.RRC_DEFAULT_BOARD = {
+export const RRC_DEFAULT_BOARD = {
   boardTitle: "Reruncommu Dev Board",
   boardSubtitle: "แยกบอร์ดตามหน้าที่: Por (UX/UI) · Syn (Backend/SQL/Perf) · Moomin (3D Asset & Model)",
   activeBoard: "all",
@@ -1511,7 +1511,7 @@ window.RRC_DEFAULT_BOARD = {
 };
 
 
-window.RRC_BOARD_TEMPLATES = {
+export const RRC_BOARD_TEMPLATES = {
   kanban: {
     name: "Kanban มาตรฐาน (4 คอลัมน์)",
     columns: [
