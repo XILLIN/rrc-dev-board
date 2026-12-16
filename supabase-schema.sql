@@ -1,7 +1,7 @@
 -- ============================================================================
--- Reruncommu Studio — Full App Supabase Schema (Auth + Multi-Board + Themes + Realtime)
+-- GlassBoard — Production Multi-User Supabase Schema
+-- Auth + Multi-Board + Invite Codes + Member Roles + Custom Themes + Realtime
 -- วิธีใช้: คัดลอกทั้งหมดไปวางใน Supabase → SQL Editor แล้วกด Run ครั้งเดียว
--- หมายเหตุ: ไปที่ Authentication → Providers → Email แล้วปิด "Confirm email" หากต้องการให้สมัครแล้วเข้าได้เลยทันที
 -- ============================================================================
 
 -- 1) โปรไฟล์ผู้ใช้ (ผูกกับ auth.users)
@@ -10,19 +10,19 @@ create table if not exists public.profiles (
   display_name text not null,
   role_tag text not null default 'Member',
   avatar_emoji text not null default '✨',
-  avatar_color text not null default '#2563eb',
+  avatar_color text not null default '#007aff',
   created_at timestamptz not null default now()
 );
 
--- 2) ตารางบอร์ดทั้งหมด (รองรับสร้างได้หลายบอร์ด + รหัสเชิญ + ธีมประจำบอร์ด)
+-- 2) ตารางบอร์ดทั้งหมด
 create table if not exists public.app_boards (
   id text primary key,
   title text not null,
   subtitle text not null default '',
   icon text not null default '📌',
   invite_code text unique not null,
-  theme_id text not null default 'studio',
-  use_role_tabs boolean not null default false,
+  theme_id text not null default 'liquid-aurora',
+  use_role_tabs boolean not null default true,
   owner_id uuid references auth.users(id) on delete set null,
   data jsonb not null,
   version bigint not null default 1,
@@ -39,10 +39,15 @@ create table if not exists public.app_board_members (
   role text not null default 'editor' check (role in ('owner', 'editor', 'viewer')),
   display_name text not null default 'Member',
   avatar_emoji text not null default '✨',
+  avatar_color text not null default '#007aff',
   role_tag text not null default 'Member',
   joined_at timestamptz not null default now(),
   primary key (board_id, user_id)
 );
+
+-- เพิ่มคอลัมน์ avatar_color กรณีรันทับตารางเก่า
+alter table public.app_board_members
+  add column if not exists avatar_color text not null default '#007aff';
 
 -- 4) ประวัติการอัปเดตแยกตามบอร์ด
 create table if not exists public.app_board_activity (
@@ -56,14 +61,14 @@ create table if not exists public.app_board_activity (
 create index if not exists idx_app_board_activity_board_created
   on public.app_board_activity (board_id, created_at desc);
 
--- 5) ธีมที่ผู้ใช้สร้างเอง (Custom Themes — แชร์ให้ทีมใช้ร่วมกันได้)
+-- 5) ธีมที่ผู้ใช้สร้างเอง (Custom Themes)
 create table if not exists public.app_custom_themes (
   id text primary key,
   owner_id uuid references auth.users(id) on delete cascade,
-  owner_name text not null default 'Team',
+  owner_name text not null default 'User',
   name text not null,
   config jsonb not null,
-  is_shared boolean not null default true,
+  is_shared boolean not null default false,
   created_at timestamptz not null default now()
 );
 
@@ -76,7 +81,6 @@ alter table public.app_board_members enable row level security;
 alter table public.app_board_activity enable row level security;
 alter table public.app_custom_themes enable row level security;
 
--- Helper: เช็คว่าเป็นสมาชิกบอร์ดหรือไม่
 create or replace function public.is_board_member(p_board_id text)
 returns boolean
 language sql
@@ -90,7 +94,7 @@ as $$
   );
 $$;
 
--- Profiles policies
+-- Profiles
 drop policy if exists "profiles_read_auth" on public.profiles;
 create policy "profiles_read_auth" on public.profiles
   for select to authenticated using (true);
@@ -99,7 +103,7 @@ drop policy if exists "profiles_upsert_own" on public.profiles;
 create policy "profiles_upsert_own" on public.profiles
   for all to authenticated using (id = auth.uid()) with check (id = auth.uid());
 
--- Boards policies (อ่านได้เฉพาะสมาชิกในบอร์ด)
+-- Boards (อ่านได้เฉพาะสมาชิกของบอร์ดนั้นเท่านั้น!)
 drop policy if exists "app_boards_select_member" on public.app_boards;
 create policy "app_boards_select_member" on public.app_boards
   for select to authenticated using (public.is_board_member(id));
@@ -108,7 +112,7 @@ drop policy if exists "app_boards_delete_owner" on public.app_boards;
 create policy "app_boards_delete_owner" on public.app_boards
   for delete to authenticated using (owner_id = auth.uid());
 
--- Board members policies
+-- Board members
 drop policy if exists "app_board_members_select" on public.app_board_members;
 create policy "app_board_members_select" on public.app_board_members
   for select to authenticated using (public.is_board_member(board_id));
@@ -123,15 +127,15 @@ create policy "app_board_members_manage_owner" on public.app_board_members
     )
   );
 
--- Activity policies
+-- Activity
 drop policy if exists "app_board_activity_select" on public.app_board_activity;
 create policy "app_board_activity_select" on public.app_board_activity
   for select to authenticated using (public.is_board_member(board_id));
 
--- Custom themes policies (อ่านธีมตัวเองหรือธีมที่แชร์ในทีมได้)
+-- Custom themes (เห็นธีมตัวเองและธีมสาธารณะ)
 drop policy if exists "app_custom_themes_select" on public.app_custom_themes;
 create policy "app_custom_themes_select" on public.app_custom_themes
-  for select to authenticated using (is_shared = true or owner_id = auth.uid());
+  for select to authenticated using (owner_id = auth.uid() or is_shared = true);
 
 drop policy if exists "app_custom_themes_write_own" on public.app_custom_themes;
 create policy "app_custom_themes_write_own" on public.app_custom_themes
@@ -141,7 +145,6 @@ create policy "app_custom_themes_write_own" on public.app_custom_themes
 -- RPC Functions (SECURITY DEFINER)
 -- ============================================================================
 
--- สร้างบอร์ดใหม่พร้อมเพิ่มผู้สร้างเป็น Owner อัตโนมัติ
 create or replace function public.create_app_board(
   p_id text,
   p_title text,
@@ -153,7 +156,8 @@ create or replace function public.create_app_board(
   p_data jsonb,
   p_display_name text,
   p_avatar_emoji text,
-  p_role_tag text
+  p_role_tag text,
+  p_avatar_color text default '#007aff'
 )
 returns jsonb
 language plpgsql
@@ -171,15 +175,15 @@ begin
     id, title, subtitle, icon, invite_code, theme_id, use_role_tabs,
     owner_id, data, version, updated_by, last_action
   ) values (
-    p_id, p_title, coalesce(p_subtitle, ''), coalesce(p_icon, '📌'),
-    upper(trim(p_invite_code)), coalesce(p_theme_id, 'studio'),
-    coalesce(p_use_role_tabs, false), v_uid, p_data, 1,
+    p_id, left(trim(p_title), 80), left(coalesce(p_subtitle, ''), 160), coalesce(p_icon, '📌'),
+    upper(trim(p_invite_code)), coalesce(p_theme_id, 'liquid-aurora'),
+    coalesce(p_use_role_tabs, true), v_uid, p_data, 1,
     coalesce(p_display_name, 'Member'), 'สร้างบอร์ดใหม่'
   )
   on conflict (id) do nothing;
 
-  insert into public.app_board_members (board_id, user_id, role, display_name, avatar_emoji, role_tag)
-  values (p_id, v_uid, 'owner', coalesce(p_display_name, 'Member'), coalesce(p_avatar_emoji, '✨'), coalesce(p_role_tag, 'Owner'))
+  insert into public.app_board_members (board_id, user_id, role, display_name, avatar_emoji, avatar_color, role_tag)
+  values (p_id, v_uid, 'owner', coalesce(p_display_name, 'Member'), coalesce(p_avatar_emoji, '✨'), coalesce(p_avatar_color, '#007aff'), coalesce(p_role_tag, 'Owner'))
   on conflict (board_id, user_id) do nothing;
 
   insert into public.app_board_activity (board_id, actor, action)
@@ -189,12 +193,12 @@ begin
 end;
 $$;
 
--- เข้าร่วมบอร์ดด้วย Invite Code (รหัสเชิญ 6-8 หลัก)
 create or replace function public.join_board_by_code(
   p_invite_code text,
   p_display_name text,
   p_avatar_emoji text,
-  p_role_tag text
+  p_role_tag text,
+  p_avatar_color text default '#007aff'
 )
 returns jsonb
 language plpgsql
@@ -217,11 +221,12 @@ begin
     return jsonb_build_object('ok', false, 'error', 'BOARD_NOT_FOUND');
   end if;
 
-  insert into public.app_board_members (board_id, user_id, role, display_name, avatar_emoji, role_tag)
-  values (v_board.id, v_uid, 'editor', coalesce(p_display_name, 'Member'), coalesce(p_avatar_emoji, '✨'), coalesce(p_role_tag, 'Member'))
+  insert into public.app_board_members (board_id, user_id, role, display_name, avatar_emoji, avatar_color, role_tag)
+  values (v_board.id, v_uid, 'editor', coalesce(p_display_name, 'Member'), coalesce(p_avatar_emoji, '✨'), coalesce(p_avatar_color, '#007aff'), coalesce(p_role_tag, 'Member'))
   on conflict (board_id, user_id) do update
   set display_name = excluded.display_name,
       avatar_emoji = excluded.avatar_emoji,
+      avatar_color = excluded.avatar_color,
       role_tag = excluded.role_tag;
 
   insert into public.app_board_activity (board_id, actor, action)
@@ -231,7 +236,45 @@ begin
 end;
 $$;
 
--- บันทึกการแก้ไขบอร์ด (เช็คสิทธิ์ owner/editor + Optimistic Lock + Activity Log)
+create or replace function public.update_board_member_role(
+  p_board_id text,
+  p_target_user_id uuid,
+  p_new_role text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_owner uuid;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'UNAUTHENTICATED');
+  end if;
+
+  select owner_id into v_owner from public.app_boards where id = p_board_id;
+  if v_owner is null or v_owner <> v_uid then
+    return jsonb_build_object('ok', false, 'error', 'OWNER_ONLY');
+  end if;
+
+  if p_new_role not in ('editor', 'viewer') then
+    return jsonb_build_object('ok', false, 'error', 'INVALID_ROLE');
+  end if;
+
+  if p_target_user_id = v_owner then
+    return jsonb_build_object('ok', false, 'error', 'CANNOT_DEMOTE_OWNER');
+  end if;
+
+  update public.app_board_members
+  set role = p_new_role
+  where board_id = p_board_id and user_id = p_target_user_id;
+
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
 create or replace function public.save_app_board(
   p_board_id text,
   p_title text,
@@ -320,8 +363,9 @@ begin
 end;
 $$;
 
-grant execute on function public.create_app_board(text, text, text, text, text, text, boolean, jsonb, text, text, text) to authenticated;
-grant execute on function public.join_board_by_code(text, text, text, text) to authenticated;
+grant execute on function public.create_app_board(text, text, text, text, text, text, boolean, jsonb, text, text, text, text) to authenticated;
+grant execute on function public.join_board_by_code(text, text, text, text, text) to authenticated;
+grant execute on function public.update_board_member_role(text, uuid, text) to authenticated;
 grant execute on function public.save_app_board(text, text, text, text, text, boolean, jsonb, bigint, text, text) to authenticated;
 
 -- เปิด Supabase Realtime

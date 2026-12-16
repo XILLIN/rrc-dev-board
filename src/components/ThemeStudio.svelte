@@ -12,6 +12,7 @@
   let columnAlpha = $state(56);
   let pattern = $state('dots');
   let tone = $state('dark');
+  let isShared = $state(false);
 
   const patterns = [
     { id: 'none', label: 'เรียบ' },
@@ -35,6 +36,7 @@
     columnAlpha = Math.round((current.config.columnAlpha ?? 0.56) * 100);
     pattern = current.config.pattern || 'none';
     tone = current.config.tone || 'light';
+    isShared = false;
   });
 
   function buildConfig() {
@@ -62,24 +64,44 @@
     store.syncBodyTheme();
   }
 
+  function selectTheme(t) {
+    if (!store.activeBoard) {
+      store.previewTheme(t.config);
+      store.addToast(`พรีวิวธีม "${t.name}" (สร้างบอร์ดเพื่อเลือกใช้งานจริง)`);
+      return;
+    }
+    if (!store.canEditActiveBoard) {
+      store.previewTheme(t.config);
+      store.addToast(`พรีวิวธีม "${t.name}" (โหมดดูอย่างเดียว)`);
+      return;
+    }
+    store.applyBoardTheme(t.id);
+  }
+
   async function onSaveTheme(e) {
     e.preventDefault();
     if (!name.trim()) return;
-    await store.saveCustomTheme({ name: name.trim(), emoji: emoji.trim() || '🎨', config: buildConfig() });
+    await store.saveCustomTheme({
+      name: name.trim(),
+      emoji: emoji.trim() || '🎨',
+      config: buildConfig(),
+      isShared
+    });
     name = '';
+    isShared = false;
   }
 </script>
 
 {#if store.ui.themeStudioOpen}
   <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
   <div class="drawer-backdrop" onclick={(e) => { if (e.target === e.currentTarget) close(); }}>
-    <div class="theme-drawer liquid-glass-strong">
+    <div class="theme-drawer liquid-glass-strong" role="dialog" aria-modal="true" aria-label="Theme Studio">
       <div class="theme-drawer-header">
         <div>
           <h2>🎨 Theme Studio</h2>
           <p class="drawer-sub">เลือกธีม Liquid Glass หรือออกแบบธีมใหม่เห็นผลสดทันที!</p>
         </div>
-        <button type="button" class="icon-btn" onclick={close}>✕</button>
+        <button type="button" class="icon-btn" aria-label="ปิด Theme Studio" onclick={close}>✕</button>
       </div>
 
       <div class="theme-drawer-body">
@@ -88,13 +110,14 @@
           <div class="theme-swatch-grid">
             {#each store.allThemes as t (t.id)}
               {@const active = store.activeBoard?.themeId === t.id}
-              <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+              {@const canDelete = !t.builtin && (!t.ownerId || t.ownerId === store.currentUser?.id)}
+              <!-- svelte-ignore a11y_click_events_have_key_events -->
               <div
                 class="theme-swatch-card"
                 class:active
                 role="button"
                 tabindex="0"
-                onclick={() => store.applyBoardTheme(t.id)}
+                onclick={() => selectTheme(t)}
               >
                 <div
                   class="theme-swatch-preview"
@@ -104,11 +127,12 @@
                 </div>
                 <div class="theme-swatch-name">
                   <span>{t.emoji || '🎨'} {t.name}</span>
-                  {#if !t.builtin}
+                  {#if canDelete}
                     <button
                       type="button"
                       class="theme-delete-btn"
                       title="ลบธีมนี้"
+                      aria-label="ลบธีม {t.name}"
                       onclick={(e) => {
                         e.stopPropagation();
                         if (confirm(`ลบธีม "${t.name}" ใช่ไหม?`)) store.deleteCustomTheme(t.id);
@@ -173,7 +197,7 @@
           </div>
 
           <div class="form-field">
-            <label>ลายพื้นหลัง</label>
+            <span class="field-label">ลายพื้นหลัง</span>
             <div class="pattern-pills">
               {#each patterns as p}
                 <button
@@ -189,7 +213,7 @@
           </div>
 
           <div class="form-field">
-            <label>โทนสีตัวอักษร</label>
+            <span class="field-label">โทนสีตัวอักษร</span>
             <div class="pattern-pills">
               <button type="button" class="pat-pill" class:active={tone === 'light'} onclick={() => { tone = 'light'; livePreview(); }}>
                 ☀️ สว่าง (ตัวเข้ม)
@@ -200,11 +224,16 @@
             </div>
           </div>
 
+          <label class="checkbox-row" style="font-size: 0.78rem;">
+            <input type="checkbox" bind:checked={isShared} />
+            <span>แชร์ธีมนี้เป็นสาธารณะให้ผู้ใช้คนอื่นใช้ได้</span>
+          </label>
+
           <div class="theme-builder-actions">
             <button type="button" class="btn btn-glass" onclick={() => { store.syncBodyTheme(); store.addToast('คืนค่าพรีวิวเดิมแล้ว'); }}>
               คืนค่าเดิม
             </button>
-            <button type="submit" class="btn btn-primary">💾 บันทึก &amp; ใช้ธีมนี้</button>
+            <button type="submit" class="btn btn-primary">💾 บันทึกธีมนี้</button>
           </div>
         </form>
       </div>

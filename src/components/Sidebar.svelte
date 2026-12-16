@@ -6,7 +6,7 @@
       store.mobileSidebarOpen = false;
     } else {
       store.workspace.sidebarCollapsed = true;
-      store.saveLocal();
+      store.savePrefs();
     }
   }
 </script>
@@ -19,15 +19,20 @@
         <span>📌</span>
       </div>
       <div class="sidebar-brand-text">
-        <strong>RRC Studio</strong>
-        <small>Liquid Glass · Svelte 5</small>
+        <strong>GlassBoard</strong>
+        <small>Liquid Glass Workspace</small>
       </div>
     </div>
-    <button type="button" class="col-icon-btn" title="พับแถบด้านข้าง" onclick={closeSidebar}>◀</button>
+    <button type="button" class="col-icon-btn" title="พับแถบด้านข้าง" aria-label="พับแถบด้านข้าง" onclick={closeSidebar}>◀</button>
   </div>
 
   {#if store.currentUser}
-    <div class="sidebar-user">
+    <button
+      type="button"
+      class="sidebar-user"
+      title="คลิกเพื่อแก้ไขโปรไฟล์ของคุณ"
+      onclick={() => { store.mobileSidebarOpen = false; store.ui.profileModalOpen = true; }}
+    >
       <div class="user-avatar" style="background: {store.currentUser.avatarColor || 'var(--accent-primary)'}">
         {store.currentUser.avatarEmoji || '✨'}
       </div>
@@ -37,40 +42,61 @@
           <span class="user-role-pill">{store.currentUser.roleTag || 'Member'}</span>
         </div>
         <span class="user-mode-label">
-          {store.currentUser.isCloud ? '🟢 Supabase Cloud' : '💾 Local Account'}
+          {store.currentUser.isCloud ? '🟢 Cloud Sync' : '💾 Local Workspace'}
         </span>
       </div>
-    </div>
+      <span class="user-edit-hint" aria-hidden="true">✎</span>
+    </button>
   {/if}
 
   <div class="sidebar-section">
     <div class="sidebar-section-header">
-      <span>บอร์ดทั้งหมด ({store.workspace.boards.length})</span>
-      <button type="button" class="col-icon-btn" title="สร้างบอร์ดใหม่" onclick={() => (store.ui.boardModal = { open: true, editBoardId: null })}>＋</button>
+      <span>บอร์ดของคุณ ({store.workspace.boards.length})</span>
+      <button
+        type="button"
+        class="col-icon-btn"
+        title="สร้างบอร์ดใหม่"
+        aria-label="สร้างบอร์ดใหม่"
+        onclick={() => { store.mobileSidebarOpen = false; store.ui.boardModal = { open: true, editBoardId: null }; }}
+      >
+        ＋
+      </button>
     </div>
 
-    <div class="sidebar-board-list">
-      {#each store.workspace.boards as b (b.id)}
-        <button
-          type="button"
-          class="sidebar-board-item"
-          class:active={b.id === store.workspace.activeBoardId}
-          onclick={() => store.selectBoard(b.id)}
-        >
-          <span class="sb-item-left">
-            <span>{b.icon || '📌'}</span>
-            <span class="sb-item-title">{b.title}</span>
-          </span>
-          <span class="sb-item-count">{(b.cards || []).length}</span>
-        </button>
-      {/each}
-    </div>
+    {#if store.workspace.boards.length === 0}
+      <div class="sidebar-empty-hint">ยังไม่มีบอร์ด — กดสร้างใหม่หรือใช้รหัสเชิญด้านล่าง</div>
+    {:else}
+      <div class="sidebar-board-list">
+        {#each store.workspace.boards as b (b.id)}
+          <button
+            type="button"
+            class="sidebar-board-item"
+            class:active={b.id === store.workspace.activeBoardId}
+            onclick={() => store.selectBoard(b.id)}
+          >
+            <span class="sb-item-left">
+              <span>{b.icon || '📌'}</span>
+              <span class="sb-item-title">{b.title}</span>
+            </span>
+            <span class="sb-item-count">{(b.cards || []).length}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
 
     <div class="sidebar-board-actions">
-      <button type="button" class="sidebar-action-btn primary" onclick={() => (store.ui.boardModal = { open: true, editBoardId: null })}>
+      <button
+        type="button"
+        class="sidebar-action-btn primary"
+        onclick={() => { store.mobileSidebarOpen = false; store.ui.boardModal = { open: true, editBoardId: null }; }}
+      >
         ＋ สร้างบอร์ดใหม่
       </button>
-      <button type="button" class="sidebar-action-btn" onclick={() => (store.ui.joinModalOpen = true)}>
+      <button
+        type="button"
+        class="sidebar-action-btn"
+        onclick={() => { store.mobileSidebarOpen = false; store.ui.joinModalOpen = true; }}
+      >
         🔑 เข้าบอร์ดด้วยรหัสเชิญ
       </button>
     </div>
@@ -80,15 +106,29 @@
     <div class="sidebar-section-header">
       <span>ตกแต่ง &amp; ทีม</span>
     </div>
-    <button type="button" class="sidebar-nav-btn" onclick={() => { store.mobileSidebarOpen = false; store.ui.themeStudioOpen = true; }}>
+    <button
+      type="button"
+      class="sidebar-nav-btn"
+      onclick={() => { store.mobileSidebarOpen = false; store.ui.themeStudioOpen = true; }}
+    >
       <span>🎨</span> Theme Studio (สร้างธีมเอง)
     </button>
-    <button type="button" class="sidebar-nav-btn" onclick={() => { store.mobileSidebarOpen = false; store.ui.membersModalOpen = true; }}>
-      <span>👥</span> สมาชิก &amp; แชร์บอร์ด
-    </button>
-    <button type="button" class="sidebar-nav-btn" onclick={() => { store.mobileSidebarOpen = false; store.ui.activityModalOpen = true; }}>
-      <span>📜</span> ประวัติอัปเดตบอร์ด
-    </button>
+    {#if store.activeBoard}
+      <button
+        type="button"
+        class="sidebar-nav-btn"
+        onclick={() => { store.mobileSidebarOpen = false; store.ui.membersModalOpen = true; }}
+      >
+        <span>👥</span> สมาชิก &amp; แชร์บอร์ด
+      </button>
+      <button
+        type="button"
+        class="sidebar-nav-btn"
+        onclick={() => { store.mobileSidebarOpen = false; store.ui.activityModalOpen = true; }}
+      >
+        <span>📜</span> ประวัติอัปเดตบอร์ด
+      </button>
+    {/if}
   </div>
 
   <div class="sidebar-footer">

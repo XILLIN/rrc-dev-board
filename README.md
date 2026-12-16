@@ -1,13 +1,13 @@
-# Reruncommu Studio — Svelte 5 Liquid Glass Post-it Workspace
+# GlassBoard — Liquid Glass Post-it Workspace
 
-แอพบอร์ด Post-it สไตล์ Trello สร้างด้วย **Svelte 5 (Runes) + Vite 6 + Apple Liquid Glass Design + Supabase Realtime**
+แอพบอร์ด Post-it สไตล์ Trello สำหรับทำงานร่วมกันหลายผู้ใช้ สร้างด้วย **Svelte 5 (Runes) + Vite 6 + Apple Liquid Glass Design + Supabase Auth & Realtime**
 
 ## ฟีเจอร์หลัก
 - **Liquid Glass Design**: Floating Glass Sidebar, Pill Toolbar, Specular Rim Highlights, Ambient Light Orbs และ Post-it กระดาษสีพาสเทลคมชัดอ่านง่าย (รองรับ Accessibility: Reduce Transparency / Contrast / Motion)
-- **Login & Register**: รองรับทั้งโหมด Local ใช้งานทันที และ Supabase Auth + RLS
-- **Multi-Board & Team Invite Code**: สร้างได้หลายบอร์ดพร้อม 4 เทมเพลตคอลัมน์ + แชร์รหัสเชิญ (`Invite Code`) ให้ทีมเข้ามาร่วมงาน
-- **Por (UX/UI) · Syn (Backend/SQL/Perf) · Moomin (3D/Model)**: บอร์ดหลักครบ 53 ระบบ (13 หมวด / 84 โฟลเดอร์) พร้อมหน้า Detail Reader 3 ฝ่าย
-- **Theme Studio (Live Preview)**: 6 ธีมสำเร็จรูป + สร้างธีมใหม่ได้เองแบบเห็นผลสดทันที
+- **Multi-User Auth & Profile**: สมัครสมาชิก / เข้าสู่ระบบด้วยอีเมล พร้อมตั้งชื่อ ตำแหน่ง และไอคอนโปรไฟล์ (แก้ไขได้ตลอดเวลา)
+- **Multi-Board & Invite Link/Code**: สร้างได้หลายบอร์ดจาก 4 เทมเพลต (`Kanban`, `Sprint`, `Design & 3D`, `Blank`), แชร์รหัสเชิญ (`GB-XXXXXX`) หรือลิงก์เชิญ (`?join=CODE`), และกำหนดสิทธิ์สมาชิก (`Owner` / `Editor` / `Viewer`)
+- **Dynamic Member Filter & Real-time Sync**: มอบหมายงานให้สมาชิกในบอร์ด กรองการ์ดแยกตามคน ติ๊ก Checklist กำหนด Due Date และเห็นเพื่อนร่วมทีมอัปเดตสดทันทีผ่าน Supabase Realtime + Presence
+- **Theme Studio (Live Preview)**: 6 ธีมสำเร็จรูป + ออกแบบธีมใหม่ได้เองแบบเห็นผลสดทันที (เลือกเก็บส่วนตัวหรือแชร์สาธารณะได้)
 
 ## การรันบนเครื่อง (Local Dev)
 ```bash
@@ -16,6 +16,9 @@ cp .env.example .env
 npm install
 npm run dev
 ```
+
+## การตั้งค่าฐานข้อมูล Supabase
+นำไฟล์ [`supabase-schema.sql`](./supabase-schema.sql) ไปรันใน **Supabase Dashboard → SQL Editor** เพื่อสร้างตาราง `profiles`, `app_boards`, `app_board_members`, `app_board_activity`, `app_custom_themes`, RLS Policies, RPCs และเปิด Realtime
 
 ## การ Deploy ขึ้น GitHub Pages + `.env` Secrets
 โปรเจกต์มี GitHub Actions Workflow ใน `.github/workflows/deploy.yml` พร้อมใช้งานแล้ว:

@@ -1,5 +1,5 @@
 <script>
-  import { store } from '../lib/store.svelte.js';
+  import { store, AVATAR_PRESETS } from '../lib/store.svelte.js';
 
   let tab = $state('login');
   let errorMsg = $state('');
@@ -11,20 +11,18 @@
 
   // Register fields
   let regName = $state('');
+  let regRoleTag = $state('');
   let regEmail = $state('');
   let regPass = $state('');
-  let regRole = $state({ roleTag: 'UX/UI', avatarEmoji: '🎨', avatarColor: '#ec4899' });
-
-  const rolePresets = [
-    { roleTag: 'UX/UI', avatarEmoji: '🎨', avatarColor: '#ec4899', label: '🎨 UX / UI' },
-    { roleTag: 'Backend/SQL', avatarEmoji: '⚙️', avatarColor: '#0ea5e9', label: '⚙️ Backend' },
-    { roleTag: '3D/Model', avatarEmoji: '🧊', avatarColor: '#ea580c', label: '🧊 3D / Model' },
-    { roleTag: 'Lead/Admin', avatarEmoji: '👑', avatarColor: '#8b5cf6', label: '👑 Admin' }
-  ];
+  let regAvatar = $state(AVATAR_PRESETS[0]);
 
   async function onLogin(e) {
     e.preventDefault();
     errorMsg = '';
+    if (!loginEmail.trim() || !loginPass) {
+      errorMsg = 'กรุณากรอกอีเมลและรหัสผ่าน';
+      return;
+    }
     busy = true;
     try {
       await store.login(loginEmail.trim(), loginPass);
@@ -50,9 +48,12 @@
         displayName: regName.trim(),
         email: regEmail.trim(),
         password: regPass,
-        ...regRole
+        roleTag: regRoleTag.trim() || 'Member',
+        avatarEmoji: regAvatar.emoji,
+        avatarColor: regAvatar.color
       });
       regName = '';
+      regRoleTag = '';
       regEmail = '';
       regPass = '';
     } catch (err) {
@@ -65,10 +66,10 @@
 
 <div class="auth-screen">
   <div class="auth-bg-notes" aria-hidden="true">
-    <div class="deco-note note-yellow" style="top:8%; left:7%; --rot:-6deg;">📌 Reruncommu<br />Roadmap</div>
-    <div class="deco-note note-pink" style="top:16%; right:9%; --rot:5deg;">🎨 Por<br />UX / UI</div>
-    <div class="deco-note note-sky" style="bottom:14%; left:10%; --rot:4deg;">⚙️ Syn<br />Backend &amp; SQL</div>
-    <div class="deco-note note-peach" style="bottom:12%; right:11%; --rot:-5deg;">🧊 Moomin<br />3D &amp; Model</div>
+    <div class="deco-note note-yellow" style="top:8%; left:7%; --rot:-6deg;">📌 Ideas &amp;<br />Backlog</div>
+    <div class="deco-note note-pink" style="top:16%; right:9%; --rot:5deg;">✨ In Progress<br />Sprint Tasks</div>
+    <div class="deco-note note-sky" style="bottom:14%; left:10%; --rot:4deg;">🧪 Review &amp;<br />Feedback</div>
+    <div class="deco-note note-mint" style="bottom:12%; right:11%; --rot:-5deg;">✅ Done!<br />Ready to Ship</div>
   </div>
 
   <div class="auth-card liquid-glass-strong">
@@ -78,73 +79,138 @@
         <span>📌</span>
       </div>
       <div>
-        <h1 class="auth-title">Reruncommu Studio</h1>
-        <p class="auth-subtitle">Post-it Workspace สำหรับทีม · หลายบอร์ด · สร้างธีมเองได้</p>
+        <h1 class="auth-title">GlassBoard</h1>
+        <p class="auth-subtitle">Liquid Glass Post-it Workspace · หลายบอร์ด · ซิงค์ทีมเรียลไทม์</p>
       </div>
     </div>
 
+    {#if store.pendingInviteCode}
+      <div class="invite-pending-banner">
+        🔑 เข้าสู่ระบบหรือสมัครสมาชิกเพื่อเข้าร่วมบอร์ด <strong>{store.pendingInviteCode}</strong>
+      </div>
+    {/if}
+
     <div class="auth-tabs" role="tablist">
-      <button type="button" class="auth-tab" class:active={tab === 'login'} onclick={() => { tab = 'login'; errorMsg = ''; }}>เข้าสู่ระบบ</button>
-      <button type="button" class="auth-tab" class:active={tab === 'register'} onclick={() => { tab = 'register'; errorMsg = ''; }}>สมัครสมาชิกใหม่</button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={tab === 'login'}
+        class="auth-tab"
+        class:active={tab === 'login'}
+        onclick={() => { tab = 'login'; errorMsg = ''; }}
+      >
+        เข้าสู่ระบบ
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={tab === 'register'}
+        class="auth-tab"
+        class:active={tab === 'register'}
+        onclick={() => { tab = 'register'; errorMsg = ''; }}
+      >
+        สมัครสมาชิกใหม่
+      </button>
     </div>
 
     {#if errorMsg}
-      <div class="auth-error">{errorMsg}</div>
+      <div class="auth-error" role="alert">{errorMsg}</div>
     {/if}
 
     {#if tab === 'login'}
       <form class="auth-form" onsubmit={onLogin}>
         <div class="form-field">
-          <label for="loginEmail">อีเมล หรือ ชื่อผู้ใช้</label>
-          <input id="loginEmail" type="text" bind:value={loginEmail} placeholder="เช่น por@rrc.dev หรือ por" required autocomplete="username" />
+          <label for="loginEmail">อีเมล</label>
+          <input
+            id="loginEmail"
+            type="email"
+            bind:value={loginEmail}
+            placeholder="name@example.com"
+            required
+            autocomplete="username"
+          />
         </div>
         <div class="form-field">
           <label for="loginPass">รหัสผ่าน</label>
-          <input id="loginPass" type="password" bind:value={loginPass} placeholder="รหัสผ่านของคุณ" required autocomplete="current-password" />
+          <input
+            id="loginPass"
+            type="password"
+            bind:value={loginPass}
+            placeholder="รหัสผ่านของคุณ"
+            required
+            autocomplete="current-password"
+          />
         </div>
         <button type="submit" class="btn btn-primary btn-block" disabled={busy}>
           {busy ? 'กำลังเข้าสู่ระบบ...' : '🔐 เข้าสู่ระบบ'}
         </button>
-
-        {#if !store.cloud.configured}
-          <div class="quick-demo-box">
-            <span class="quick-demo-label">เข้าใช้งานด่วน (โหมด Local 1 คลิก):</span>
-            <div class="quick-demo-pills">
-              <button type="button" class="demo-pill" onclick={() => store.quickDemoLogin('por')}>🎨 Por</button>
-              <button type="button" class="demo-pill" onclick={() => store.quickDemoLogin('syn')}>⚙️ Syn</button>
-              <button type="button" class="demo-pill" onclick={() => store.quickDemoLogin('moomin')}>🧊 Moomin</button>
-            </div>
-          </div>
-        {/if}
       </form>
     {:else}
       <form class="auth-form" onsubmit={onRegister}>
-        <div class="form-field">
-          <label for="regName">ชื่อที่แสดงในทีม</label>
-          <input id="regName" type="text" bind:value={regName} placeholder="เช่น Por, Syn, Moomin" maxlength="32" required />
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="regName">ชื่อที่แสดง</label>
+            <input
+              id="regName"
+              type="text"
+              bind:value={regName}
+              placeholder="เช่น Alex, Mind..."
+              maxlength="32"
+              required
+            />
+          </div>
+          <div class="form-field">
+            <label for="regRoleTag">ตำแหน่ง / บทบาท</label>
+            <input
+              id="regRoleTag"
+              type="text"
+              bind:value={regRoleTag}
+              placeholder="เช่น Developer, Designer"
+              maxlength="28"
+            />
+          </div>
         </div>
+
         <div class="form-field">
-          <label>เลือกบทบาท &amp; ไอคอนของคุณ</label>
-          <div class="role-preset-grid">
-            {#each rolePresets as preset}
+          <span class="field-label">เลือกไอคอนโปรไฟล์</span>
+          <div class="avatar-preset-row">
+            {#each AVATAR_PRESETS as av (av.emoji)}
               <button
                 type="button"
-                class="role-preset"
-                class:active={regRole.roleTag === preset.roleTag}
-                onclick={() => (regRole = { roleTag: preset.roleTag, avatarEmoji: preset.avatarEmoji, avatarColor: preset.avatarColor })}
+                class="avatar-preset-btn"
+                class:active={regAvatar.emoji === av.emoji && regAvatar.color === av.color}
+                style="--av-color: {av.color}"
+                aria-label="เลือกไอคอน {av.emoji}"
+                onclick={() => (regAvatar = av)}
               >
-                {preset.label}
+                {av.emoji}
               </button>
             {/each}
           </div>
         </div>
+
         <div class="form-field">
           <label for="regEmail">อีเมล</label>
-          <input id="regEmail" type="email" bind:value={regEmail} placeholder="name@example.com" required autocomplete="email" />
+          <input
+            id="regEmail"
+            type="email"
+            bind:value={regEmail}
+            placeholder="name@example.com"
+            required
+            autocomplete="email"
+          />
         </div>
         <div class="form-field">
           <label for="regPass">รหัสผ่าน (อย่างน้อย 6 ตัวอักษร)</label>
-          <input id="regPass" type="password" bind:value={regPass} placeholder="อย่างน้อย 6 ตัวอักษร" minlength="6" required autocomplete="new-password" />
+          <input
+            id="regPass"
+            type="password"
+            bind:value={regPass}
+            placeholder="อย่างน้อย 6 ตัวอักษร"
+            minlength="6"
+            required
+            autocomplete="new-password"
+          />
         </div>
         <button type="submit" class="btn btn-primary btn-block" disabled={busy}>
           {busy ? 'กำลังสร้างบัญชี...' : '✨ สมัครสมาชิก & เริ่มใช้งาน'}

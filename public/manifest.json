@@ -1,10 +1,10 @@
 {
-  "name": "Reruncommu Studio — Liquid Glass Post-it Boards",
-  "short_name": "RRC Studio",
-  "description": "Svelte 5 Liquid Glass Post-it Workspace แบบ Trello รองรับหลายบอร์ด ทีม และการสร้างธีมเอง",
+  "name": "GlassBoard — Liquid Glass Post-it Workspace",
+  "short_name": "GlassBoard",
+  "description": "แอพบอร์ด Post-it สไตล์ Trello ด้วย Liquid Glass Design รองรับหลายบอร์ด ทีม และการสร้างธีมเอง",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#eef2fb",
+  "background_color": "#dce8ff",
   "theme_color": "#007aff",
   "icons": [
     {
