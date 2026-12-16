@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Reruncommu Dev Board — Post-it Todo &amp; Roadmap</title>
+  <title>Reruncommu Dev Board — Post-it Roadmap (Por &amp; Syn)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Mali:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -22,14 +22,14 @@
           <h1 id="boardTitle" class="board-title" contenteditable="true" spellcheck="false" title="คลิกเพื่อแก้ชื่อบอร์ด">Reruncommu Dev Board</h1>
           <span id="saveStatus" class="save-badge" title="ข้อมูลบันทึกอัตโนมัติในเบราว์เซอร์">● บันทึกแล้ว</span>
         </div>
-        <p id="boardSubtitle" class="board-subtitle">บอร์ด Post-it ติดตามระบบเซิร์ฟเวอร์ — สไตล์ Trello</p>
+        <p id="boardSubtitle" class="board-subtitle">แยกบอร์ดตามหน้าที่: Por (UX/UI) · Syn (Backend / SQL / Performance)</p>
       </div>
     </div>
 
     <div class="topbar-center">
-      <div class="progress-widget" id="progressWidget" title="สัดส่วนระบบที่อยู่ในคอลัมน์เสร็จแล้ว">
+      <div class="progress-widget" id="progressWidget" title="ความคืบหน้าของบอร์ดที่กำลังเปิดดู">
         <div class="progress-meta">
-          <span class="progress-label">ความคืบหน้าระบบ</span>
+          <span id="progressLabel" class="progress-label">ความคืบหน้าระบบ</span>
           <strong id="progressText" class="progress-value">0 / 0 (0%)</strong>
         </div>
         <div class="progress-track">
@@ -65,6 +65,12 @@
     </div>
   </header>
 
+  <!-- Dedicated Board Switcher (All / Por UX-UI / Syn Backend-SQL / Co-op) -->
+  <nav class="board-switcher-bar" aria-label="เลือกบอร์ดตามหน้าที่ความรับผิดชอบ">
+    <div id="boardTabs" class="board-tabs" role="tablist"></div>
+    <div id="boardRoleBanner" class="board-role-banner"></div>
+  </nav>
+
   <!-- Filter & Search Bar -->
   <section class="filterbar" aria-label="ค้นหาและกรอง Post-it">
     <div class="search-box">
@@ -72,7 +78,7 @@
       <input
         type="search"
         id="searchInput"
-        placeholder="ค้นหาชื่อระบบ, โฟลเดอร์ (เช่น RR_garage, PZ_), คนทำ..."
+        placeholder="ค้นหาชื่อระบบ, โฟลเดอร์, คำสั่ง, SQL, Export, หน้าที่..."
         autocomplete="off"
       />
     </div>
@@ -96,23 +102,67 @@
     <div id="boardColumns" class="board-columns" aria-label="คอลัมน์บอร์ดงาน"></div>
   </main>
 
-  <!-- Card Detail / Edit Modal (Big Post-it Style) -->
+  <!-- Card Detail Reader & Editor Modal (Big Post-it Style) -->
   <div id="cardModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalHeading">
     <div id="cardModal" class="postit-modal note-yellow">
       <div class="modal-tape" aria-hidden="true"></div>
       <div class="modal-header">
         <div class="modal-header-left">
-          <span id="modalHeading" class="modal-kicker">แก้ไข Post-it</span>
+          <span id="modalHeading" class="modal-kicker">รายละเอียด Post-it</span>
           <div class="modal-color-picker" id="modalColorPicker" aria-label="เลือกสี Post-it"></div>
         </div>
         <div class="modal-header-actions">
+          <button type="button" id="modalModeToggleBtn" class="btn btn-ink-outline btn-sm-pill" title="สลับระหว่างหน้าดูรายละเอียดและโหมดแก้ไข">✏️ แก้ไข</button>
           <button type="button" id="modalPinBtn" class="icon-btn" title="ปักหมุดไว้บนสุด">📌</button>
           <button type="button" id="modalDuplicateBtn" class="icon-btn" title="ทำสำเนาโน้ตนี้">📋</button>
           <button type="button" id="modalCloseBtn" class="icon-btn" title="ปิด (Esc)">✕</button>
         </div>
       </div>
 
-      <form id="cardForm" class="modal-body">
+      <!-- READER VIEW (Rich Structured Detail View) -->
+      <div id="cardDetailView" class="detail-view">
+        <div class="detail-meta-strip" id="detailMetaStrip"></div>
+        <h2 id="detailTitle" class="detail-title"></h2>
+        <div id="detailResourceRow" class="detail-resource-row"></div>
+
+        <!-- Role Split Panel (Por UX/UI vs Syn Backend/SQL) -->
+        <div id="detailRolesGrid" class="detail-roles-grid"></div>
+
+        <!-- Deep Description -->
+        <div class="detail-block">
+          <div class="detail-block-label">📝 รายละเอียดระบบทั้งหมด</div>
+          <div id="detailDescription" class="detail-description"></div>
+        </div>
+
+        <!-- Technical Specs Grid -->
+        <div id="detailSpecsGrid" class="detail-specs-grid"></div>
+
+        <!-- Interactive Live Checklist in Reader Mode -->
+        <div class="checklist-section" id="detailChecklistBox">
+          <div class="checklist-header">
+            <label>☑️ รายการงาน / Checklist (ติ๊กอัปเดตได้ทันที)</label>
+            <span id="detailChecklistSummary" class="checklist-summary">0 / 0</span>
+          </div>
+          <div class="checklist-progress-bar">
+            <div id="detailChecklistFill" class="checklist-progress-fill" style="width: 0%"></div>
+          </div>
+          <ul id="detailChecklistItems" class="checklist-items"></ul>
+        </div>
+
+        <div class="modal-footer">
+          <div class="detail-move-wrap">
+            <label for="detailQuickMoveSelect">ย้ายคอลัมน์:</label>
+            <select id="detailQuickMoveSelect"></select>
+          </div>
+          <div class="modal-footer-right">
+            <button type="button" id="detailEditBtn" class="btn btn-ink-outline">✏️ แก้ไขข้อมูล</button>
+            <button type="button" id="detailCloseBtn" class="btn btn-ink-primary">ปิดหน้าต่าง</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- EDIT FORM VIEW -->
+      <form id="cardForm" class="modal-body hidden">
         <input type="hidden" id="cardIdInput" />
 
         <div class="form-field">
@@ -122,21 +172,25 @@
 
         <div class="form-grid">
           <div class="form-field">
+            <label for="cardOwnerSelect">บอร์ด / เจ้าของสคริปต์</label>
+            <select id="cardOwnerSelect">
+              <option value="por">🎨 Por — UX / UI &amp; Visual</option>
+              <option value="syn">⚙️ Syn — Backend / SQL / Performance</option>
+              <option value="coop">🤝 Por × Syn — งานร่วม (แสดงทั้ง 2 บอร์ด)</option>
+            </select>
+          </div>
+          <div class="form-field">
             <label for="cardColumnSelect">สถานะ (คอลัมน์)</label>
             <select id="cardColumnSelect"></select>
           </div>
           <div class="form-field">
-            <label for="cardCategoryInput">หมวดหมู่ระบบ</label>
-            <input type="text" id="cardCategoryInput" list="categoryDatalist" placeholder="เช่น Core, Vehicle, UI / HUD" />
+            <label for="cardCategoryInput">หมวดหมู่โฟลเดอร์</label>
+            <input type="text" id="cardCategoryInput" list="categoryDatalist" placeholder="เช่น PZ_Dynamic_Core, Syntex_Vehicle_Core" />
             <datalist id="categoryDatalist"></datalist>
           </div>
           <div class="form-field">
             <label for="cardResourceInput">Resource / โฟลเดอร์</label>
-            <input type="text" id="cardResourceInput" placeholder="เช่น RR_garage หรือ [PZ_Menu]" />
-          </div>
-          <div class="form-field">
-            <label for="cardAssigneeInput">ผู้รับผิดชอบ (Dev)</label>
-            <input type="text" id="cardAssigneeInput" placeholder="เช่น Por, Syn, Team" />
+            <input type="text" id="cardResourceInput" placeholder="เช่น [Syntex_Vehicle_Core] / RR_garage" />
           </div>
           <div class="form-field">
             <label for="cardPrioritySelect">ความสำคัญ</label>
@@ -152,9 +206,36 @@
           </div>
         </div>
 
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="cardPorRoleInput">🎨 หน้าที่ฝั่ง Por (UX / UI)</label>
+            <input type="text" id="cardPorRoleInput" placeholder="เช่น ออกแบบ HUD, SVG, เมนู, ไอคอน..." />
+          </div>
+          <div class="form-field">
+            <label for="cardSynRoleInput">⚙️ หน้าที่ฝั่ง Syn (Backend / SQL / Perf)</label>
+            <input type="text" id="cardSynRoleInput" placeholder="เช่น Server validation, SQL, Cache, Anti-cheat..." />
+          </div>
+          <div class="form-field">
+            <label for="cardCommandsInput">⌨️ คำสั่ง &amp; ปุ่มลัด</label>
+            <input type="text" id="cardCommandsInput" placeholder="เช่น [F6], /admin, /impoundveh" />
+          </div>
+          <div class="form-field">
+            <label for="cardDatabaseInput">🗄️ ฐานข้อมูล / แคช (SQL / Storage)</label>
+            <input type="text" id="cardDatabaseInput" placeholder="เช่น MariaDB: owned_vehicles, KVP, RAM Cache" />
+          </div>
+          <div class="form-field">
+            <label for="cardPerfInput">⚡ Performance &amp; Security</label>
+            <input type="text" id="cardPerfInput" placeholder="เช่น 0.00ms Idle, Rate-limit, SafeRPC..." />
+          </div>
+          <div class="form-field">
+            <label for="cardExportsInput">🔌 Exports &amp; การเชื่อมโยง</label>
+            <input type="text" id="cardExportsInput" placeholder="เช่น Server: SetWorld, Client: OpenMenu" />
+          </div>
+        </div>
+
         <div class="form-field">
-          <label for="cardDescInput">รายละเอียดเชิงลึก / คำสั่ง / ปุ่มลัด / บันทึกเพิ่มเติม</label>
-          <textarea id="cardDescInput" rows="7" placeholder="จดรายละเอียดว่าทำอะไรไปแล้วบ้าง คำสั่ง ปุ่มลัด Exports หรือจุดที่ต้องเทส..."></textarea>
+          <label for="cardDescInput">📝 รายละเอียดเชิงลึกทั้งหมด</label>
+          <textarea id="cardDescInput" rows="5" placeholder="จดรายละเอียดว่าทำอะไรไปแล้วบ้าง เหลืออะไร หรือจุดที่ต้องเทส..."></textarea>
         </div>
 
         <!-- Checklist Section -->

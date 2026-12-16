@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  const STORAGE_KEY = "rrc_postit_board_v2";
+  const STORAGE_KEY = "rrc_postit_board_v3";
   const NOTE_COLORS = [
     { id: "yellow", label: "เหลือง" },
     { id: "pink", label: "ชมพู" },
@@ -9,6 +9,19 @@
     { id: "sky", label: "ฟ้า" },
     { id: "lavender", label: "ม่วงลาเวนเดอร์" },
     { id: "peach", label: "พีช" }
+  ];
+
+  const OWNER_META = {
+    por: { label: "Por · UX/UI", icon: "🎨", cls: "owner-por", assignee: "Por" },
+    syn: { label: "Syn · Backend/SQL", icon: "⚙️", cls: "owner-syn", assignee: "Syn" },
+    coop: { label: "Por × Syn", icon: "🤝", cls: "owner-coop", assignee: "Por × Syn" }
+  };
+
+  const BOARDS = window.RRC_BOARDS_META || [
+    { id: "all", name: "ภาพรวมทั้งหมด", shortName: "ทั้งหมด", icon: "🌐", accent: "#2563eb", roleSummary: "" },
+    { id: "por", name: "บอร์ด Por — UX / UI", shortName: "Por (UX/UI)", icon: "🎨", accent: "#ec4899", roleSummary: "" },
+    { id: "syn", name: "บอร์ด Syn — Backend & SQL", shortName: "Syn (Backend/SQL)", icon: "⚙️", accent: "#0ea5e9", roleSummary: "" },
+    { id: "coop", name: "งานร่วม — Por × Syn", shortName: "ร่วมกัน", icon: "🤝", accent: "#8b5cf6", roleSummary: "" }
   ];
 
   // State
@@ -19,14 +32,15 @@
     color: "all"
   };
 
-  // Drag state
+  // Drag & Composer state
   let draggedCardId = null;
   let openComposerColId = null;
   let composerSelectedColor = "yellow";
 
-  // Modal draft state
+  // Modal state
   let modalState = {
-    mode: "create", // "create" | "edit"
+    cardId: null,
+    view: "read", // "read" | "edit" | "create"
     color: "yellow",
     pinned: false,
     checklist: []
@@ -38,6 +52,7 @@
     boardTitle: document.getElementById("boardTitle"),
     boardSubtitle: document.getElementById("boardSubtitle"),
     saveStatus: document.getElementById("saveStatus"),
+    progressLabel: document.getElementById("progressLabel"),
     progressText: document.getElementById("progressText"),
     progressFill: document.getElementById("progressFill"),
     themeBtns: document.querySelectorAll("[data-theme-choice]"),
@@ -50,6 +65,9 @@
     resetDefaultBtn: document.getElementById("resetDefaultBtn"),
     clearBoardBtn: document.getElementById("clearBoardBtn"),
 
+    boardTabs: document.getElementById("boardTabs"),
+    boardRoleBanner: document.getElementById("boardRoleBanner"),
+
     searchInput: document.getElementById("searchInput"),
     categoryFilters: document.getElementById("categoryFilters"),
     colorFilters: document.getElementById("colorFilters"),
@@ -57,26 +75,51 @@
     clearFiltersBtn: document.getElementById("clearFiltersBtn"),
     boardColumns: document.getElementById("boardColumns"),
 
-    // Card Modal
+    // Card Modal (Reader + Editor)
     cardModalBackdrop: document.getElementById("cardModalBackdrop"),
     cardModal: document.getElementById("cardModal"),
     modalHeading: document.getElementById("modalHeading"),
     modalColorPicker: document.getElementById("modalColorPicker"),
+    modalModeToggleBtn: document.getElementById("modalModeToggleBtn"),
     modalPinBtn: document.getElementById("modalPinBtn"),
     modalDuplicateBtn: document.getElementById("modalDuplicateBtn"),
     modalCloseBtn: document.getElementById("modalCloseBtn"),
+
+    // Reader View
+    cardDetailView: document.getElementById("cardDetailView"),
+    detailMetaStrip: document.getElementById("detailMetaStrip"),
+    detailTitle: document.getElementById("detailTitle"),
+    detailResourceRow: document.getElementById("detailResourceRow"),
+    detailRolesGrid: document.getElementById("detailRolesGrid"),
+    detailDescription: document.getElementById("detailDescription"),
+    detailSpecsGrid: document.getElementById("detailSpecsGrid"),
+    detailChecklistBox: document.getElementById("detailChecklistBox"),
+    detailChecklistSummary: document.getElementById("detailChecklistSummary"),
+    detailChecklistFill: document.getElementById("detailChecklistFill"),
+    detailChecklistItems: document.getElementById("detailChecklistItems"),
+    detailQuickMoveSelect: document.getElementById("detailQuickMoveSelect"),
+    detailEditBtn: document.getElementById("detailEditBtn"),
+    detailCloseBtn: document.getElementById("detailCloseBtn"),
+
+    // Edit Form
+    cardForm: document.getElementById("cardForm"),
     modalCancelBtn: document.getElementById("modalCancelBtn"),
     modalDeleteBtn: document.getElementById("modalDeleteBtn"),
-    cardForm: document.getElementById("cardForm"),
     cardIdInput: document.getElementById("cardIdInput"),
     cardTitleInput: document.getElementById("cardTitleInput"),
+    cardOwnerSelect: document.getElementById("cardOwnerSelect"),
     cardColumnSelect: document.getElementById("cardColumnSelect"),
     cardCategoryInput: document.getElementById("cardCategoryInput"),
     categoryDatalist: document.getElementById("categoryDatalist"),
     cardResourceInput: document.getElementById("cardResourceInput"),
-    cardAssigneeInput: document.getElementById("cardAssigneeInput"),
     cardPrioritySelect: document.getElementById("cardPrioritySelect"),
     cardDateInput: document.getElementById("cardDateInput"),
+    cardPorRoleInput: document.getElementById("cardPorRoleInput"),
+    cardSynRoleInput: document.getElementById("cardSynRoleInput"),
+    cardCommandsInput: document.getElementById("cardCommandsInput"),
+    cardDatabaseInput: document.getElementById("cardDatabaseInput"),
+    cardPerfInput: document.getElementById("cardPerfInput"),
+    cardExportsInput: document.getElementById("cardExportsInput"),
     cardDescInput: document.getElementById("cardDescInput"),
     modalChecklistSummary: document.getElementById("modalChecklistSummary"),
     modalChecklistFill: document.getElementById("modalChecklistFill"),
@@ -111,15 +154,11 @@
 
   function todayIso() {
     const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
 
   function randomRotation() {
-    const val = (Math.random() * 2.4 - 1.2);
-    return Math.round(val * 10) / 10;
+    return Math.round((Math.random() * 2.2 - 1.1) * 10) / 10;
   }
 
   function escapeHtml(str) {
@@ -136,9 +175,35 @@
     const parts = iso.split("-");
     if (parts.length !== 3) return iso;
     const months = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
-    const mIdx = parseInt(parts[1], 10) - 1;
-    const day = parseInt(parts[2], 10);
-    return `${day} ${months[mIdx] || parts[1]}`;
+    return `${parseInt(parts[2], 10)} ${months[parseInt(parts[1], 10) - 1] || parts[1]}`;
+  }
+
+  function normalizeOwner(card) {
+    if (card.owner && OWNER_META[card.owner]) return card.owner;
+    const a = String(card.assignee || "").toLowerCase();
+    if (a.includes("por") && a.includes("syn")) return "coop";
+    if (a.includes("por")) return "por";
+    if (a.includes("syn")) return "syn";
+    return "coop";
+  }
+
+  function cardBelongsToBoard(card, boardId) {
+    const owner = normalizeOwner(card);
+    if (boardId === "all") return true;
+    if (boardId === "por") return owner === "por" || owner === "coop";
+    if (boardId === "syn") return owner === "syn" || owner === "coop";
+    if (boardId === "coop") return owner === "coop";
+    return true;
+  }
+
+  function getActiveBoardMeta() {
+    const id = state.activeBoard || "all";
+    return BOARDS.find((b) => b.id === id) || BOARDS[0];
+  }
+
+  function getBoardCards(boardId) {
+    const target = boardId || state.activeBoard || "all";
+    return state.cards.filter((c) => cardBelongsToBoard(c, target));
   }
 
   function getDoneColumnId() {
@@ -169,11 +234,12 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.columns) && Array.isArray(parsed.cards)) {
+          if (!parsed.activeBoard) parsed.activeBoard = "all";
           return parsed;
         }
       }
     } catch (e) {
-      console.warn("Could not read localStorage, falling back to default board.", e);
+      console.warn("Could not read localStorage, using default board.", e);
     }
     return deepClone(window.RRC_DEFAULT_BOARD);
   }
@@ -193,23 +259,20 @@
   }
 
   // =========================================================================
-  // Filtering & Derived Data
+  // Filtering
   // =========================================================================
-  function getAllCategories() {
+  function getBoardCategories() {
     const set = new Set();
-    state.cards.forEach((c) => {
+    getBoardCards().forEach((c) => {
       if (c.category && c.category.trim()) set.add(c.category.trim());
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }
 
   function cardMatchesFilters(card) {
-    if (filters.category !== "all" && (card.category || "").trim() !== filters.category) {
-      return false;
-    }
-    if (filters.color !== "all" && card.color !== filters.color) {
-      return false;
-    }
+    if (!cardBelongsToBoard(card, state.activeBoard)) return false;
+    if (filters.category !== "all" && (card.category || "").trim() !== filters.category) return false;
+    if (filters.color !== "all" && card.color !== filters.color) return false;
     if (filters.query.trim()) {
       const q = filters.query.trim().toLowerCase();
       const hay = [
@@ -218,6 +281,12 @@
         card.category,
         card.resource,
         card.assignee,
+        card.porRole,
+        card.synRole,
+        card.commands,
+        card.database,
+        card.perfSecurity,
+        card.exports,
         ...(card.checklist || []).map((i) => i.text)
       ]
         .join(" ")
@@ -252,31 +321,63 @@
     }
   }
 
+  function renderBoardSwitcher() {
+    const activeId = state.activeBoard || "all";
+    const activeMeta = getActiveBoardMeta();
+
+    els.boardTabs.innerHTML = BOARDS.map((b) => {
+      const count = getBoardCards(b.id).length;
+      const active = b.id === activeId ? "active" : "";
+      return `
+        <button
+          type="button"
+          class="board-tab ${active}"
+          role="tab"
+          aria-selected="${b.id === activeId}"
+          data-board-switch="${escapeHtml(b.id)}"
+          style="--tab-accent: ${escapeHtml(b.accent)}"
+        >
+          <span>${escapeHtml(b.icon)}</span>
+          <span>${escapeHtml(b.shortName)}</span>
+          <span class="board-tab-count">${count}</span>
+        </button>
+      `;
+    }).join("");
+
+    els.boardRoleBanner.style.setProperty("--banner-accent", activeMeta.accent);
+    els.boardRoleBanner.textContent = activeMeta.roleSummary || activeMeta.name;
+  }
+
   function renderHeader() {
     if (document.activeElement !== els.boardTitle) {
-      els.boardTitle.textContent = state.boardTitle || "Dev Board";
+      els.boardTitle.textContent = state.boardTitle || "Reruncommu Dev Board";
     }
-    els.boardSubtitle.textContent = state.boardSubtitle || "บอร์ด Post-it ติดตามระบบ — สไตล์ Trello";
+    els.boardSubtitle.textContent = state.boardSubtitle || "แยกบอร์ดตามหน้าที่: Por (UX/UI) · Syn (Backend / SQL / Performance)";
 
-    const total = state.cards.length;
+    const activeMeta = getActiveBoardMeta();
+    const boardCards = getBoardCards();
+    const total = boardCards.length;
     const doneColId = getDoneColumnId();
-    const doneCount = doneColId ? state.cards.filter((c) => c.columnId === doneColId).length : 0;
+    const doneCount = doneColId ? boardCards.filter((c) => c.columnId === doneColId).length : 0;
     const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+
+    els.progressLabel.textContent = activeMeta.id === "all" ? "ความคืบหน้าทั้งเซิร์ฟ" : `ความคืบหน้า ${activeMeta.shortName}`;
     els.progressText.textContent = `เสร็จแล้ว ${doneCount} / ${total} ระบบ (${pct}%)`;
     els.progressFill.style.width = `${pct}%`;
   }
 
   function renderFilters() {
-    const categories = getAllCategories();
+    const categories = getBoardCategories();
+    if (filters.category !== "all" && !categories.includes(filters.category)) {
+      filters.category = "all";
+    }
 
-    // Category Chips
     let catHtml = `<button class="filter-chip ${filters.category === "all" ? "active" : ""}" data-cat="all">ทั้งหมด</button>`;
     categories.forEach((cat) => {
       catHtml += `<button class="filter-chip ${filters.category === cat ? "active" : ""}" data-cat="${escapeHtml(cat)}">${escapeHtml(cat)}</button>`;
     });
     els.categoryFilters.innerHTML = catHtml;
 
-    // Color Filter Dots
     let colorHtml = "";
     NOTE_COLORS.forEach((col) => {
       const active = filters.color === col.id ? "active" : "";
@@ -286,7 +387,6 @@
 
     els.clearFiltersBtn.classList.toggle("hidden", !hasActiveFilters());
 
-    // Datalist for modal category input
     const defaultCats = [
       "ALL_StartUp",
       "ESX_Server_Core",
@@ -315,6 +415,9 @@
     const allDone = checklist.length > 0 && doneItems === checklist.length;
     const isInDoneCol = card.columnId === doneColId;
 
+    const ownerKey = normalizeOwner(card);
+    const ownerInfo = OWNER_META[ownerKey] || OWNER_META.coop;
+
     let priorityHtml = "";
     if (card.priority === "high") {
       priorityHtml = `<span class="priority-badge priority-high">🔥 ด่วน</span>`;
@@ -322,7 +425,13 @@
       priorityHtml = `<span class="priority-badge priority-low">🌿 ชิล</span>`;
     }
 
-    const assigneeInitial = card.assignee ? card.assignee.trim().slice(0, 2) : "?";
+    // Highlight role-specific summary when viewing Por or Syn board
+    let roleFocusHtml = "";
+    if (state.activeBoard === "por" && card.porRole && !/^ไม่มี/.test(card.porRole.trim())) {
+      roleFocusHtml = `<div class="card-role-focus focus-por"><strong>🎨 ฝั่ง Por:</strong> ${escapeHtml(card.porRole)}</div>`;
+    } else if (state.activeBoard === "syn" && card.synRole && !/^ไม่มี/.test(card.synRole.trim())) {
+      roleFocusHtml = `<div class="card-role-focus focus-syn"><strong>⚙️ ฝั่ง Syn:</strong> ${escapeHtml(card.synRole)}</div>`;
+    }
 
     return `
       <article
@@ -333,6 +442,7 @@
       >
         <div class="card-top-row">
           <div class="card-badges">
+            <span class="owner-badge ${ownerInfo.cls}">${ownerInfo.icon} ${escapeHtml(ownerInfo.label)}</span>
             ${card.category ? `<span class="cat-badge">${escapeHtml(card.category)}</span>` : ""}
             ${priorityHtml}
           </div>
@@ -344,6 +454,7 @@
         </div>
 
         <h3 class="card-title">${escapeHtml(card.title)}</h3>
+        ${roleFocusHtml}
         ${card.description ? `<p class="card-desc">${escapeHtml(card.description)}</p>` : ""}
         ${card.resource ? `<div class="card-resource" title="${escapeHtml(card.resource)}">📁 ${escapeHtml(card.resource)}</div>` : ""}
 
@@ -364,8 +475,7 @@
 
         <div class="card-footer">
           <span class="assignee-chip">
-            <span class="assignee-avatar">${escapeHtml(assigneeInitial)}</span>
-            <span>${escapeHtml(card.assignee || "ไม่ระบุ")}</span>
+            <span>📖 คลิกดูรายละเอียด</span>
           </span>
           <div class="card-footer-right">
             ${
@@ -385,11 +495,10 @@
     const frag = document.createDocumentFragment();
 
     state.columns.forEach((col, colIndex) => {
-      const colCards = state.cards
-        .filter((c) => c.columnId === col.id && cardMatchesFilters(c))
+      const colBoardCards = state.cards.filter((c) => c.columnId === col.id && cardBelongsToBoard(c, state.activeBoard));
+      const colCards = colBoardCards
+        .filter((c) => cardMatchesFilters(c))
         .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
-
-      const totalInCol = state.cards.filter((c) => c.columnId === col.id).length;
 
       const section = document.createElement("section");
       section.className = "board-column";
@@ -403,7 +512,7 @@
           <div class="column-title-wrap">
             <span class="column-emoji">${escapeHtml(col.emoji || "📌")}</span>
             <h2 class="column-title" data-action="edit-col" data-col-id="${escapeHtml(col.id)}" title="คลิกเพื่อแก้ชื่อคอลัมน์">${escapeHtml(col.title)}</h2>
-            <span class="column-count">${hasActiveFilters() ? `${colCards.length}/${totalInCol}` : totalInCol}</span>
+            <span class="column-count">${hasActiveFilters() ? `${colCards.length}/${colBoardCards.length}` : colBoardCards.length}</span>
           </div>
           <div class="column-actions">
             ${colIndex > 0 ? `<button type="button" class="col-icon-btn" data-action="move-col-left" data-col-id="${escapeHtml(col.id)}" title="ย้ายคอลัมน์ไปซ้าย">◀</button>` : ""}
@@ -420,7 +529,7 @@
               : `<div class="column-empty">${
                   hasActiveFilters()
                     ? "ไม่พบ Post-it ที่ตรงกับตัวกรอง"
-                    : "ลาก Post-it มาวางตรงนี้ หรือกดเพิ่มด้านล่าง"
+                    : "ยังไม่มีงานในคอลัมน์นี้ — ลากมาวางหรือกดเพิ่มด้านล่าง"
                 }</div>`
           }
         </div>
@@ -452,7 +561,6 @@
       frag.appendChild(section);
     });
 
-    // Add New Column button
     const addColBtn = document.createElement("button");
     addColBtn.type = "button";
     addColBtn.className = "add-column-card";
@@ -464,7 +572,6 @@
     els.boardColumns.innerHTML = "";
     els.boardColumns.appendChild(frag);
 
-    // Focus inline composer if open
     if (openComposerColId) {
       const input = els.boardColumns.querySelector("[data-composer-input]");
       if (input) input.focus();
@@ -476,13 +583,14 @@
   function renderAll() {
     applyTheme(state.theme);
     applyCompactMode(state.compactMode);
+    renderBoardSwitcher();
     renderHeader();
     renderFilters();
     renderBoard();
   }
 
   // =========================================================================
-  // Drag and Drop (Trello-style cross-column & vertical reorder)
+  // Drag and Drop
   // =========================================================================
   function getDragAfterElement(container, y) {
     const cards = [...container.querySelectorAll(".postit-card:not(.dragging)")];
@@ -561,7 +669,6 @@
 
         clearDropIndicators();
         if (!cardId || !targetColId) return;
-
         moveCard(cardId, targetColId, beforeCardId);
       });
     });
@@ -599,7 +706,7 @@
   }
 
   // =========================================================================
-  // Card Modal (Create & Edit)
+  // Big Post-it Modal (Dual-Mode: Reader View + Edit Form)
   // =========================================================================
   function renderModalColorPicker() {
     els.modalColorPicker.innerHTML = NOTE_COLORS.map(
@@ -618,7 +725,112 @@
     els.cardModal.classList.add(`note-${modalState.color}`);
   }
 
-  function renderModalChecklist() {
+  function populateColumnSelect(selectEl, selectedColId) {
+    selectEl.innerHTML = state.columns
+      .map((c) => `<option value="${escapeHtml(c.id)}" ${c.id === selectedColId ? "selected" : ""}>${escapeHtml(c.emoji)} ${escapeHtml(c.title)}</option>`)
+      .join("");
+  }
+
+  function renderDetailReader(card) {
+    const ownerKey = normalizeOwner(card);
+    const ownerInfo = OWNER_META[ownerKey] || OWNER_META.coop;
+    const col = state.columns.find((c) => c.id === card.columnId);
+
+    const priorityLabel =
+      card.priority === "high"
+        ? `<span class="priority-badge priority-high">🔥 ด่วนมาก</span>`
+        : card.priority === "low"
+        ? `<span class="priority-badge priority-low">🌿 ไม่รีบ</span>`
+        : `<span class="cat-badge">⚡ ปกติ</span>`;
+
+    els.detailMetaStrip.innerHTML = `
+      <span class="owner-badge ${ownerInfo.cls}">${ownerInfo.icon} ${escapeHtml(ownerInfo.label)}</span>
+      ${card.category ? `<span class="cat-badge">${escapeHtml(card.category)}</span>` : ""}
+      ${col ? `<span class="cat-badge">${escapeHtml(col.emoji)} ${escapeHtml(col.title)}</span>` : ""}
+      ${priorityLabel}
+      ${card.updatedAt ? `<span class="cat-badge">📅 ${escapeHtml(card.updatedAt)}</span>` : ""}
+    `;
+
+    els.detailTitle.textContent = card.title || "";
+
+    els.detailResourceRow.innerHTML = card.resource
+      ? `<span class="detail-resource-chip">📁 ${escapeHtml(card.resource)}</span>`
+      : "";
+
+    // Role Split Boxes (Por UX/UI vs Syn Backend/SQL)
+    const hasPor = card.porRole && card.porRole.trim();
+    const hasSyn = card.synRole && card.synRole.trim();
+    if (hasPor || hasSyn) {
+      els.detailRolesGrid.classList.remove("hidden");
+      els.detailRolesGrid.innerHTML = `
+        <div class="role-box role-por">
+          <div class="role-box-title">🎨 หน้าที่ฝั่ง Por (UX / UI &amp; Visual)</div>
+          <div class="role-box-text">${escapeHtml(hasPor ? card.porRole : "—")}</div>
+        </div>
+        <div class="role-box role-syn">
+          <div class="role-box-title">⚙️ หน้าที่ฝั่ง Syn (Backend / SQL / Performance)</div>
+          <div class="role-box-text">${escapeHtml(hasSyn ? card.synRole : "—")}</div>
+        </div>
+      `;
+    } else {
+      els.detailRolesGrid.classList.add("hidden");
+      els.detailRolesGrid.innerHTML = "";
+    }
+
+    els.detailDescription.textContent = card.description || "ยังไม่มีรายละเอียดเพิ่มเติม";
+
+    // Technical Specs 2x2 Grid
+    const specs = [
+      { label: "⌨️ คำสั่ง & ปุ่มลัด (Commands / Keybinds)", value: card.commands, mono: true },
+      { label: "🗄️ ฐานข้อมูล / แคช (SQL / Storage)", value: card.database, mono: true },
+      { label: "⚡ Performance & Security", value: card.perfSecurity, mono: false },
+      { label: "🔌 Exports & การเชื่อมโยง", value: card.exports, mono: true }
+    ].filter((s) => s.value && s.value.trim());
+
+    if (specs.length > 0) {
+      els.detailSpecsGrid.classList.remove("hidden");
+      els.detailSpecsGrid.innerHTML = specs
+        .map(
+          (s) => `
+          <div class="spec-card">
+            <div class="spec-card-label">${s.label}</div>
+            <div class="spec-card-value ${s.mono ? "mono" : ""}">${escapeHtml(s.value)}</div>
+          </div>
+        `
+        )
+        .join("");
+    } else {
+      els.detailSpecsGrid.classList.add("hidden");
+      els.detailSpecsGrid.innerHTML = "";
+    }
+
+    // Live Checklist in Reader Mode
+    const list = Array.isArray(card.checklist) ? card.checklist : [];
+    const done = list.filter((i) => i.done).length;
+    const pct = list.length ? Math.round((done / list.length) * 100) : 0;
+
+    els.detailChecklistSummary.textContent = `${done} / ${list.length}`;
+    els.detailChecklistFill.style.width = `${pct}%`;
+
+    if (list.length === 0) {
+      els.detailChecklistItems.innerHTML = `<li style="font-size:0.8rem; opacity:0.6; padding:4px 2px;">ยังไม่มีรายการย่อย (กด "แก้ไขข้อมูล" เพื่อเพิ่ม)</li>`;
+    } else {
+      els.detailChecklistItems.innerHTML = list
+        .map(
+          (item, idx) => `
+          <li class="checklist-item ${item.done ? "done" : ""}">
+            <input type="checkbox" data-reader-ck="${idx}" ${item.done ? "checked" : ""} />
+            <span>${escapeHtml(item.text)}</span>
+          </li>
+        `
+        )
+        .join("");
+    }
+
+    populateColumnSelect(els.detailQuickMoveSelect, card.columnId);
+  }
+
+  function renderEditChecklist() {
     const list = modalState.checklist;
     const done = list.filter((i) => i.done).length;
     const pct = list.length ? Math.round((done / list.length) * 100) : 0;
@@ -644,63 +856,95 @@
       .join("");
   }
 
-  function populateColumnSelect(selectedColId) {
-    els.cardColumnSelect.innerHTML = state.columns
-      .map((c) => `<option value="${escapeHtml(c.id)}" ${c.id === selectedColId ? "selected" : ""}>${escapeHtml(c.emoji)} ${escapeHtml(c.title)}</option>`)
-      .join("");
+  function fillEditFormFromCard(card, defaultColId) {
+    if (card) {
+      els.cardIdInput.value = card.id;
+      els.cardTitleInput.value = card.title || "";
+      els.cardOwnerSelect.value = normalizeOwner(card);
+      populateColumnSelect(els.cardColumnSelect, card.columnId);
+      els.cardCategoryInput.value = card.category || "";
+      els.cardResourceInput.value = card.resource || "";
+      els.cardPrioritySelect.value = card.priority || "normal";
+      els.cardDateInput.value = card.updatedAt || todayIso();
+      els.cardPorRoleInput.value = card.porRole || "";
+      els.cardSynRoleInput.value = card.synRole || "";
+      els.cardCommandsInput.value = card.commands || "";
+      els.cardDatabaseInput.value = card.database || "";
+      els.cardPerfInput.value = card.perfSecurity || "";
+      els.cardExportsInput.value = card.exports || "";
+      els.cardDescInput.value = card.description || "";
+      els.modalDeleteBtn.classList.remove("hidden");
+    } else {
+      const defaultOwner = state.activeBoard === "por" ? "por" : state.activeBoard === "syn" ? "syn" : "coop";
+      const targetCol = defaultColId || (state.columns[0] && state.columns[0].id) || "";
+      els.cardIdInput.value = "";
+      els.cardTitleInput.value = "";
+      els.cardOwnerSelect.value = defaultOwner;
+      populateColumnSelect(els.cardColumnSelect, targetCol);
+      els.cardCategoryInput.value = "";
+      els.cardResourceInput.value = "";
+      els.cardPrioritySelect.value = "normal";
+      els.cardDateInput.value = todayIso();
+      els.cardPorRoleInput.value = "";
+      els.cardSynRoleInput.value = "";
+      els.cardCommandsInput.value = "";
+      els.cardDatabaseInput.value = "";
+      els.cardPerfInput.value = "";
+      els.cardExportsInput.value = "";
+      els.cardDescInput.value = "";
+      els.modalDeleteBtn.classList.add("hidden");
+    }
+    els.newChecklistInput.value = "";
+    renderEditChecklist();
   }
 
-  function openCardModal(cardId, defaultColId) {
+  function syncModalModeUI() {
+    const isRead = modalState.view === "read";
+    const isCreate = modalState.view === "create";
+
+    els.cardDetailView.classList.toggle("hidden", !isRead);
+    els.cardForm.classList.toggle("hidden", isRead);
+
+    els.modalHeading.textContent = isCreate ? "แปะ Post-it ใหม่" : isRead ? "รายละเอียดระบบ" : "แก้ไข Post-it";
+    els.modalModeToggleBtn.classList.toggle("hidden", isCreate);
+    els.modalModeToggleBtn.textContent = isRead ? "✏️ แก้ไข" : "📖 ดูแบบอ่าน";
+    els.modalDuplicateBtn.classList.toggle("hidden", isCreate);
+    els.modalPinBtn.classList.toggle("active", modalState.pinned);
+
+    renderModalColorPicker();
+  }
+
+  function openCardModal(cardId, mode, defaultColId) {
     const existing = cardId ? state.cards.find((c) => c.id === cardId) : null;
 
     if (existing) {
       modalState = {
-        mode: "edit",
+        cardId: existing.id,
+        view: mode === "edit" ? "edit" : "read",
         color: existing.color || "yellow",
         pinned: !!existing.pinned,
         checklist: deepClone(existing.checklist || [])
       };
-      els.modalHeading.textContent = "แก้ไข Post-it";
-      els.cardIdInput.value = existing.id;
-      els.cardTitleInput.value = existing.title || "";
-      populateColumnSelect(existing.columnId);
-      els.cardCategoryInput.value = existing.category || "";
-      els.cardResourceInput.value = existing.resource || "";
-      els.cardAssigneeInput.value = existing.assignee || "";
-      els.cardPrioritySelect.value = existing.priority || "normal";
-      els.cardDateInput.value = existing.updatedAt || todayIso();
-      els.cardDescInput.value = existing.description || "";
-      els.modalDeleteBtn.classList.remove("hidden");
-      els.modalDuplicateBtn.classList.remove("hidden");
+      renderDetailReader(existing);
+      fillEditFormFromCard(existing);
     } else {
-      const targetCol = defaultColId || (state.columns[0] && state.columns[0].id) || "";
       modalState = {
-        mode: "create",
+        cardId: null,
+        view: "create",
         color: NOTE_COLORS[Math.floor(Math.random() * NOTE_COLORS.length)].id,
         pinned: false,
         checklist: []
       };
-      els.modalHeading.textContent = "แปะ Post-it ใหม่";
-      els.cardIdInput.value = "";
-      els.cardTitleInput.value = "";
-      populateColumnSelect(targetCol);
-      els.cardCategoryInput.value = "";
-      els.cardResourceInput.value = "";
-      els.cardAssigneeInput.value = "Team";
-      els.cardPrioritySelect.value = "normal";
-      els.cardDateInput.value = todayIso();
-      els.cardDescInput.value = "";
-      els.modalDeleteBtn.classList.add("hidden");
-      els.modalDuplicateBtn.classList.add("hidden");
+      fillEditFormFromCard(null, defaultColId);
     }
 
-    els.modalPinBtn.classList.toggle("active", modalState.pinned);
-    els.newChecklistInput.value = "";
-    renderModalColorPicker();
-    renderModalChecklist();
-
+    syncModalModeUI();
     els.cardModalBackdrop.classList.remove("hidden");
-    setTimeout(() => els.cardTitleInput.focus(), 40);
+    els.cardModal.scrollTop = 0;
+
+    if (modalState.view !== "read") {
+      setTimeout(() => els.cardTitleInput.focus(), 40);
+    }
   }
 
   function closeCardModal() {
@@ -712,7 +956,7 @@
     if (!text) return;
     modalState.checklist.push({ id: uid("ck"), text, done: false });
     els.newChecklistInput.value = "";
-    renderModalChecklist();
+    renderEditChecklist();
     els.newChecklistInput.focus();
   }
 
@@ -743,7 +987,7 @@
   }
 
   // =========================================================================
-  // Quick Composer Submit
+  // Quick Composer
   // =========================================================================
   function submitQuickComposer(colId) {
     const input = els.boardColumns.querySelector(`[data-composer-col="${colId}"] [data-composer-input]`);
@@ -755,16 +999,26 @@
       return;
     }
 
+    const defaultOwner = state.activeBoard === "por" ? "por" : state.activeBoard === "syn" ? "syn" : "coop";
+    const ownerInfo = OWNER_META[defaultOwner];
+
     state.cards.push({
       id: uid("card"),
       columnId: colId,
+      owner: defaultOwner,
       title,
       description: "",
+      porRole: defaultOwner === "por" ? "ออกแบบและพัฒนา UX / UI" : "",
+      synRole: defaultOwner === "syn" ? "ดูแล Backend / SQL / Performance" : "",
+      commands: "",
+      database: "",
+      perfSecurity: "",
+      exports: "",
       color: composerSelectedColor,
       category: "",
       resource: "",
       priority: "normal",
-      assignee: "Team",
+      assignee: ownerInfo.assignee,
       pinned: false,
       rotation: randomRotation(),
       checklist: [],
@@ -774,13 +1028,23 @@
     openComposerColId = null;
     saveState();
     renderAll();
-    showToast("แปะ Post-it ใหม่เรียบร้อย 📌");
+    showToast(`แปะ Post-it ลงบอร์ด ${ownerInfo.assignee} เรียบร้อย 📌`);
   }
 
   // =========================================================================
   // Event Bindings
   // =========================================================================
   function bindEvents() {
+    // Board Switcher Tabs
+    els.boardTabs.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-board-switch]");
+      if (!btn) return;
+      state.activeBoard = btn.dataset.boardSwitch;
+      openComposerColId = null;
+      saveState();
+      renderAll();
+    });
+
     // Editable Board Title
     els.boardTitle.addEventListener("blur", () => {
       const next = els.boardTitle.textContent.trim() || "Reruncommu Dev Board";
@@ -806,7 +1070,7 @@
     });
 
     // Top "New Card" button
-    els.openNewCardBtn.addEventListener("click", () => openCardModal(null));
+    els.openNewCardBtn.addEventListener("click", () => openCardModal(null, "create"));
 
     // Tools Dropdown
     els.toolsMenuBtn.addEventListener("click", (e) => {
@@ -822,7 +1086,7 @@
       }
     });
 
-    // Export JSON
+    // Export / Import / Reset / Clear
     els.exportJsonBtn.addEventListener("click", () => {
       els.toolsDropdown.classList.remove("open");
       const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
@@ -835,7 +1099,6 @@
       showToast("ส่งออกไฟล์ JSON เรียบร้อย 💾");
     });
 
-    // Import JSON
     els.importJsonBtn.addEventListener("click", () => {
       els.toolsDropdown.classList.remove("open");
       els.importFileInput.value = "";
@@ -849,9 +1112,8 @@
       reader.onload = () => {
         try {
           const parsed = JSON.parse(String(reader.result));
-          if (!parsed || !Array.isArray(parsed.columns) || !Array.isArray(parsed.cards)) {
-            throw new Error("Invalid format");
-          }
+          if (!parsed || !Array.isArray(parsed.columns) || !Array.isArray(parsed.cards)) throw new Error("Invalid");
+          if (!parsed.activeBoard) parsed.activeBoard = "all";
           state = parsed;
           saveState();
           renderAll();
@@ -863,7 +1125,6 @@
       reader.readAsText(file);
     });
 
-    // Reset Default
     els.resetDefaultBtn.addEventListener("click", () => {
       els.toolsDropdown.classList.remove("open");
       if (!confirm("ต้องการรีเซ็ตบอร์ดกลับเป็นรายการระบบเริ่มต้นจาก Workspace ใช่ไหม?")) return;
@@ -875,7 +1136,6 @@
       showToast("รีเซ็ตเป็นรายการระบบเริ่มต้นแล้ว 🔄");
     });
 
-    // Clear All Cards
     els.clearBoardBtn.addEventListener("click", () => {
       els.toolsDropdown.classList.remove("open");
       if (!confirm("ต้องการลบ Post-it ทั้งหมดบนบอร์ดเพื่อเริ่มจดใหม่เองใช่ไหม?")) return;
@@ -925,7 +1185,6 @@
 
     // Delegated Board Clicks
     els.boardColumns.addEventListener("click", (e) => {
-      // Quick composer color dot
       const compColor = e.target.closest("[data-composer-color]");
       if (compColor) {
         composerSelectedColor = compColor.dataset.composerColor;
@@ -953,7 +1212,6 @@
         return;
       }
 
-      // Action buttons
       const actionEl = e.target.closest("[data-action]");
       if (actionEl) {
         e.stopPropagation();
@@ -967,12 +1225,10 @@
           renderBoard();
           return;
         }
-
         if (action === "edit" && cardId) {
-          openCardModal(cardId);
+          openCardModal(cardId, "edit");
           return;
         }
-
         if (action === "pin" && cardId) {
           const card = state.cards.find((c) => c.id === cardId);
           if (card) {
@@ -983,7 +1239,6 @@
           }
           return;
         }
-
         if (action === "delete" && cardId) {
           const card = state.cards.find((c) => c.id === cardId);
           if (card && confirm(`ลบ Post-it "${card.title}" ใช่ไหม?`)) {
@@ -994,20 +1249,15 @@
           }
           return;
         }
-
         if (action === "quick-done" && cardId) {
           const doneColId = getDoneColumnId();
-          if (doneColId) {
-            moveCard(cardId, doneColId, null);
-          }
+          if (doneColId) moveCard(cardId, doneColId, null);
           return;
         }
-
         if (action === "edit-col" && colId) {
           openColumnModal(colId);
           return;
         }
-
         if (action === "move-col-left" && colId) {
           const idx = state.columns.findIndex((c) => c.id === colId);
           if (idx > 0) {
@@ -1017,7 +1267,6 @@
           }
           return;
         }
-
         if (action === "move-col-right" && colId) {
           const idx = state.columns.findIndex((c) => c.id === colId);
           if (idx >= 0 && idx < state.columns.length - 1) {
@@ -1027,7 +1276,6 @@
           }
           return;
         }
-
         if (action === "delete-col" && colId) {
           if (state.columns.length <= 1) {
             alert("ต้องมีอย่างน้อย 1 คอลัมน์บนบอร์ด");
@@ -1052,14 +1300,14 @@
         }
       }
 
-      // Clicking a Post-it Card opens editor modal
+      // Clicking a Post-it Card opens Reader View
       const cardEl = e.target.closest(".postit-card");
       if (cardEl && cardEl.dataset.cardId) {
-        openCardModal(cardEl.dataset.cardId);
+        openCardModal(cardEl.dataset.cardId, "read");
       }
     });
 
-    // Quick Composer Enter key
+    // Quick Composer Enter/Esc
     els.boardColumns.addEventListener("keydown", (e) => {
       if (e.target.matches("[data-composer-input]")) {
         if (e.key === "Enter" && !e.shiftKey) {
@@ -1073,23 +1321,87 @@
       }
     });
 
-    // Modal Color Picker
+    // Modal Color Picker (live saves immediately in Reader mode!)
     els.modalColorPicker.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-modal-color]");
       if (!btn) return;
       modalState.color = btn.dataset.modalColor;
       renderModalColorPicker();
+      if (modalState.view === "read" && modalState.cardId) {
+        const card = state.cards.find((c) => c.id === modalState.cardId);
+        if (card) {
+          card.color = modalState.color;
+          saveState();
+          renderAll();
+        }
+      }
     });
 
-    // Modal Pin Toggle
+    // Modal Pin Toggle (live saves in Reader mode)
     els.modalPinBtn.addEventListener("click", () => {
       modalState.pinned = !modalState.pinned;
       els.modalPinBtn.classList.toggle("active", modalState.pinned);
+      if (modalState.view === "read" && modalState.cardId) {
+        const card = state.cards.find((c) => c.id === modalState.cardId);
+        if (card) {
+          card.pinned = modalState.pinned;
+          saveState();
+          renderAll();
+          showToast(card.pinned ? "ปักหมุดไว้บนสุดแล้ว 📍" : "ถอนหมุดแล้ว");
+        }
+      }
+    });
+
+    // Switch between Reader View and Edit View
+    function toggleModalView() {
+      if (!modalState.cardId) return;
+      const card = state.cards.find((c) => c.id === modalState.cardId);
+      if (!card) return;
+      if (modalState.view === "read") {
+        modalState.view = "edit";
+        modalState.checklist = deepClone(card.checklist || []);
+        fillEditFormFromCard(card);
+      } else {
+        modalState.view = "read";
+        renderDetailReader(card);
+      }
+      syncModalModeUI();
+      els.cardModal.scrollTop = 0;
+    }
+
+    els.modalModeToggleBtn.addEventListener("click", toggleModalView);
+    els.detailEditBtn.addEventListener("click", () => {
+      if (modalState.view === "read") toggleModalView();
+    });
+    els.detailCloseBtn.addEventListener("click", closeCardModal);
+
+    // Live Checklist Toggle in Reader View
+    els.detailChecklistItems.addEventListener("change", (e) => {
+      if (!e.target.matches("[data-reader-ck]") || !modalState.cardId) return;
+      const card = state.cards.find((c) => c.id === modalState.cardId);
+      if (!card || !Array.isArray(card.checklist)) return;
+      const idx = Number(e.target.dataset.readerCk);
+      if (card.checklist[idx]) {
+        card.checklist[idx].done = e.target.checked;
+        card.updatedAt = todayIso();
+        saveState();
+        renderDetailReader(card);
+        renderAll();
+      }
+    });
+
+    // Quick Column Move in Reader View
+    els.detailQuickMoveSelect.addEventListener("change", () => {
+      if (!modalState.cardId) return;
+      const targetColId = els.detailQuickMoveSelect.value;
+      moveCard(modalState.cardId, targetColId, null);
+      const card = state.cards.find((c) => c.id === modalState.cardId);
+      if (card) renderDetailReader(card);
     });
 
     // Modal Duplicate Card
     els.modalDuplicateBtn.addEventListener("click", () => {
-      const id = els.cardIdInput.value;
+      const id = modalState.cardId || els.cardIdInput.value;
       const orig = state.cards.find((c) => c.id === id);
       if (!orig) return;
       const copy = deepClone(orig);
@@ -1105,7 +1417,7 @@
       showToast("ทำสำเนา Post-it แล้ว 📋");
     });
 
-    // Modal Checklist Events
+    // Edit Mode Checklist Events
     els.addChecklistBtn.addEventListener("click", addChecklistItemFromInput);
     els.newChecklistInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
@@ -1119,7 +1431,7 @@
         const idx = Number(e.target.dataset.ckToggle);
         if (modalState.checklist[idx]) {
           modalState.checklist[idx].done = e.target.checked;
-          renderModalChecklist();
+          renderEditChecklist();
         }
       }
     });
@@ -1127,25 +1439,34 @@
     els.modalChecklistItems.addEventListener("click", (e) => {
       const rm = e.target.closest("[data-ck-remove]");
       if (!rm) return;
-      const idx = Number(rm.dataset.ckRemove);
-      modalState.checklist.splice(idx, 1);
-      renderModalChecklist();
+      modalState.checklist.splice(Number(rm.dataset.ckRemove), 1);
+      renderEditChecklist();
     });
 
-    // Modal Submit
+    // Edit Form Submit
     els.cardForm.addEventListener("submit", (e) => {
       e.preventDefault();
       const title = els.cardTitleInput.value.trim();
       if (!title) return;
 
+      const ownerKey = els.cardOwnerSelect.value || "coop";
+      const ownerInfo = OWNER_META[ownerKey] || OWNER_META.coop;
+
       const payload = {
+        owner: ownerKey,
+        assignee: ownerInfo.assignee,
         columnId: els.cardColumnSelect.value,
         title,
         description: els.cardDescInput.value.trim(),
+        porRole: els.cardPorRoleInput.value.trim(),
+        synRole: els.cardSynRoleInput.value.trim(),
+        commands: els.cardCommandsInput.value.trim(),
+        database: els.cardDatabaseInput.value.trim(),
+        perfSecurity: els.cardPerfInput.value.trim(),
+        exports: els.cardExportsInput.value.trim(),
         color: modalState.color,
         category: els.cardCategoryInput.value.trim(),
         resource: els.cardResourceInput.value.trim(),
-        assignee: els.cardAssigneeInput.value.trim() || "Team",
         priority: els.cardPrioritySelect.value,
         pinned: modalState.pinned,
         checklist: deepClone(modalState.checklist),
@@ -1155,9 +1476,12 @@
       const existingId = els.cardIdInput.value;
       if (existingId) {
         const card = state.cards.find((c) => c.id === existingId);
-        if (card) {
-          Object.assign(card, payload);
-        }
+        if (card) Object.assign(card, payload);
+        saveState();
+        renderAll();
+        modalState.view = "read";
+        if (card) renderDetailReader(card);
+        syncModalModeUI();
         showToast("บันทึกการแก้ไข Post-it แล้ว 💾");
       } else {
         state.cards.push({
@@ -1165,12 +1489,11 @@
           rotation: randomRotation(),
           ...payload
         });
+        saveState();
+        renderAll();
+        closeCardModal();
         showToast("แปะ Post-it ใหม่เรียบร้อย 📌");
       }
-
-      saveState();
-      renderAll();
-      closeCardModal();
     });
 
     // Modal Delete
@@ -1185,14 +1508,26 @@
       showToast("ลบ Post-it แล้ว 🗑️");
     });
 
-    // Close Card Modal
     els.modalCloseBtn.addEventListener("click", closeCardModal);
-    els.modalCancelBtn.addEventListener("click", closeCardModal);
+    els.modalCancelBtn.addEventListener("click", () => {
+      if (modalState.cardId && modalState.view === "edit") {
+        const card = state.cards.find((c) => c.id === modalState.cardId);
+        if (card) {
+          modalState.view = "read";
+          modalState.color = card.color || "yellow";
+          modalState.pinned = !!card.pinned;
+          renderDetailReader(card);
+          syncModalModeUI();
+          return;
+        }
+      }
+      closeCardModal();
+    });
     els.cardModalBackdrop.addEventListener("click", (e) => {
       if (e.target === els.cardModalBackdrop) closeCardModal();
     });
 
-    // Column Modal Submit & Close
+    // Column Modal
     els.columnForm.addEventListener("submit", (e) => {
       e.preventDefault();
       const title = els.columnTitleInput.value.trim();
