@@ -4,8 +4,10 @@
     NOTE_COLORS,
     formatDateShort,
     isDueSoonOrOverdue,
+    isInstructorRole,
     todayIso
   } from '../lib/store.svelte.js';
+  import Icon from './Icon.svelte';
 
   let viewportEl = $state(null);
 
@@ -15,7 +17,7 @@
   let dragBeforeCardId = $state(null);
 
   // Mobile touch long-press drag state
-  let touchDrag = $state(null); // { cardId, title, color, x, y, width, offsetX, offsetY }
+  let touchDrag = $state(null);
   let longPressTimer = null;
   let touchOrigin = null;
   let suppressClickUntil = 0;
@@ -66,17 +68,44 @@
       assignees: getDefaultAssignees(),
       title,
       description: '',
+      feedback: '',
       color: composerColor,
       category: '',
       reference: '',
       priority: 'normal',
       dueDate: '',
       pinned: false,
+      votes: [],
       checklist: [],
       updatedAt: todayIso()
     });
     composerColId = null;
     composerText = '';
+  }
+
+  async function onDeleteColumn(col) {
+    if (store.activeBoard.columns.length <= 1) {
+      store.addToast('ต้องมีอย่างน้อย 1 คอลัมน์บนบอร์ด');
+      return;
+    }
+    const ok = await store.requestConfirm({
+      title: `ลบคอลัมน์ "${col.title}"?`,
+      message: 'โน้ตทั้งหมดในคอลัมน์นี้จะถูกย้ายไปยังคอลัมน์แรกโดยอัตโนมัติ',
+      confirmLabel: 'ลบคอลัมน์',
+      danger: true
+    });
+    if (ok) store.deleteColumn(col.id);
+  }
+
+  async function onDeleteCard(e, card) {
+    e.stopPropagation();
+    const ok = await store.requestConfirm({
+      title: `ลบโน้ต "${card.title}"?`,
+      message: 'โน้ตใบนี้จะถูกลบออกจากบอร์ดอย่างถาวร',
+      confirmLabel: 'ลบโน้ต',
+      danger: true
+    });
+    if (ok) store.deleteCard(card.id);
   }
 
   // Desktop HTML5 Drag & Drop
@@ -109,9 +138,7 @@
     dragBeforeCardId = null;
   }
 
-  // =========================================================================
   // Mobile Touch Drag & Drop (Long-press 260ms + Edge Auto-Scroll)
-  // =========================================================================
   function preventTouchScroll(e) {
     if (touchDrag) e.preventDefault();
   }
@@ -162,7 +189,6 @@
       viewportEl.scrollLeft += Math.ceil(((x - (rect.right - edge)) / edge) * 14);
     }
 
-    // Also auto-scroll hovered column vertically
     const els = document.elementsFromPoint(x, y);
     const cardsEl = els.find((el) => el.classList?.contains('column-cards'));
     if (cardsEl) {
@@ -210,7 +236,6 @@
       const dx = e.clientX - touchOrigin.x;
       const dy = e.clientY - touchOrigin.y;
       if (Math.hypot(dx, dy) > 10) {
-        // User is scrolling naturally -> cancel long-press drag
         cleanupTouchDrag(false);
       }
       return;
@@ -282,18 +307,19 @@
         {@const colCards = getColCards(col.id)}
         {@const colTotal = getColMemberTotal(col.id)}
         <section class="board-column" data-col-id={col.id} class:drag-over={dragOverColId === col.id}>
-          <div class="column-accent-bar" style="background: {col.accent || '#007aff'}"></div>
           <div class="column-header">
             <div class="column-title-wrap">
-              <span class="column-emoji">{col.emoji || '📌'}</span>
+              <span class="column-status-dot" style="background: {col.accent || 'var(--accent-primary)'}" aria-hidden="true"></span>
               {#if store.canEditActiveBoard}
-                <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_noninteractive_element_interactions -->
-                <h2
-                  class="column-title"
-                  title="คลิกเพื่อแก้ชื่อคอลัมน์"
-                  onclick={() => (store.ui.columnModal = { open: true, colId: col.id })}
-                >
-                  {col.title}
+                <h2 class="column-title">
+                  <button
+                    type="button"
+                    class="column-title-btn"
+                    title="คลิกเพื่อแก้ไขชื่อคอลัมน์"
+                    onclick={() => (store.ui.columnModal = { open: true, colId: col.id })}
+                  >
+                    {col.title}
+                  </button>
                 </h2>
               {:else}
                 <h2 class="column-title" style="cursor: default">{col.title}</h2>
@@ -306,28 +332,26 @@
             {#if store.canEditActiveBoard}
               <div class="column-actions">
                 {#if colIndex > 0}
-                  <button type="button" class="col-icon-btn" title="ย้ายซ้าย" aria-label="ย้ายคอลัมน์ซ้าย" onclick={() => store.moveColumn(col.id, -1)}>◀</button>
+                  <button type="button" class="col-icon-btn" title="ย้ายซ้าย" aria-label="ย้ายคอลัมน์ซ้าย" onclick={() => store.moveColumn(col.id, -1)}>
+                    <Icon name="chevronLeft" size={15} />
+                  </button>
                 {/if}
                 {#if colIndex < store.activeBoard.columns.length - 1}
-                  <button type="button" class="col-icon-btn" title="ย้ายขวา" aria-label="ย้ายคอลัมน์ขวา" onclick={() => store.moveColumn(col.id, 1)}>▶</button>
+                  <button type="button" class="col-icon-btn" title="ย้ายขวา" aria-label="ย้ายคอลัมน์ขวา" onclick={() => store.moveColumn(col.id, 1)}>
+                    <Icon name="chevronRight" size={15} />
+                  </button>
                 {/if}
-                <button type="button" class="col-icon-btn" title="แก้ไขคอลัมน์" aria-label="แก้ไขคอลัมน์" onclick={() => (store.ui.columnModal = { open: true, colId: col.id })}>✎</button>
+                <button type="button" class="col-icon-btn" title="แก้ไขคอลัมน์" aria-label="แก้ไขคอลัมน์" onclick={() => (store.ui.columnModal = { open: true, colId: col.id })}>
+                  <Icon name="edit" size={14} />
+                </button>
                 <button
                   type="button"
                   class="col-icon-btn"
                   title="ลบคอลัมน์"
                   aria-label="ลบคอลัมน์"
-                  onclick={() => {
-                    if (store.activeBoard.columns.length <= 1) {
-                      alert('ต้องมีอย่างน้อย 1 คอลัมน์บนบอร์ด');
-                      return;
-                    }
-                    if (confirm(`ลบคอลัมน์ "${col.title}" ใช่ไหม? (การ์ดข้างในจะถูกย้ายไปคอลัมน์แรก)`)) {
-                      store.deleteColumn(col.id);
-                    }
-                  }}
+                  onclick={() => onDeleteColumn(col)}
                 >
-                  ✕
+                  <Icon name="trash" size={14} />
                 </button>
               </div>
             {/if}
@@ -343,10 +367,10 @@
             {#if colCards.length === 0}
               <div class="column-empty">
                 {store.hasActiveFilters
-                  ? 'ไม่พบ Post-it ที่ตรงกับตัวกรอง'
+                  ? 'ไม่พบโน้ตที่ตรงกับตัวกรอง'
                   : store.canEditActiveBoard
-                    ? 'ยังไม่มีงานในคอลัมน์นี้ — ลากมาวางหรือกดเพิ่มด้านล่าง'
-                    : 'ยังไม่มีงานในคอลัมน์นี้'}
+                    ? 'ยังไม่มีโน้ตในคอลัมน์นี้ ลากมาวางหรือกดเพิ่มด้านล่าง'
+                    : 'ยังไม่มีโน้ตในคอลัมน์นี้'}
               </div>
             {:else}
               {#each colCards as card (card.id)}
@@ -354,22 +378,26 @@
                 {@const checklist = Array.isArray(card.checklist) ? card.checklist : []}
                 {@const doneCount = checklist.filter((i) => i.done).length}
                 {@const checkPct = checklist.length ? Math.round((doneCount / checklist.length) * 100) : 0}
-                {@const rot = typeof card.rotation === 'number' ? card.rotation : 0}
+                {@const rot = typeof card.rotation === 'number' ? Math.max(-0.7, Math.min(0.7, card.rotation * 0.6)) : 0}
                 {@const dueState = card.columnId !== store.doneColumnId ? isDueSoonOrOverdue(card.dueDate) : null}
+                {@const votes = Array.isArray(card.votes) ? card.votes : []}
+                {@const hasVoted = store.currentUser ? votes.includes(store.currentUser.id) : false}
 
                 {#if dragOverColId === col.id && dragBeforeCardId === card.id}
                   <div class="drop-indicator"></div>
                 {/if}
 
-                <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_noninteractive_element_interactions -->
+                <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
                 <article
                   class="postit-card note-{card.color || 'yellow'}"
                   class:pinned={card.pinned}
                   class:dragging={draggedCardId === card.id}
                   class:readonly={!store.canEditActiveBoard}
+                  role="button"
+                  tabindex="0"
                   draggable={store.canEditActiveBoard}
                   data-card-id={card.id}
-                  style="--rot: {rot}deg; --tape-rot: {(rot * -1.1).toFixed(1)}deg;"
+                  style="--rot: {rot.toFixed(2)}deg;"
                   onpointerdown={(e) => onCardPointerDown(e, card)}
                   ondragstart={(e) => {
                     if (!store.canEditActiveBoard) return;
@@ -378,6 +406,13 @@
                     e.dataTransfer.setData('text/plain', card.id);
                   }}
                   ondragend={() => { draggedCardId = null; dragOverColId = null; dragBeforeCardId = null; }}
+                  onkeydown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      store.ui.cardModal = { open: true, cardId: card.id, mode: 'read', defaultColId: col.id };
+                    }
+                  }}
                   onclick={() => {
                     if (Date.now() < suppressClickUntil) return;
                     store.ui.cardModal = { open: true, cardId: card.id, mode: 'read', defaultColId: col.id };
@@ -385,14 +420,27 @@
                 >
                   <div class="card-top-row">
                     <div class="card-badges">
+                      {#if card.pinned}
+                        <span class="pin-indicator">
+                          <Icon name="pin" size={10} strokeWidth={2.2} />
+                          <span>ปักหมุด</span>
+                        </span>
+                      {/if}
                       {#each assigneeIds as uid (uid)}
                         {@const member = store.resolveMember(uid)}
                         {#if member}
+                          {@const memberIsInst = member.role === 'owner' || isInstructorRole(member.roleTag)}
                           <span
                             class="assignee-pill"
-                            style="--member-color: {member.avatarColor || '#007aff'}"
+                            class:is-instructor={memberIsInst}
+                            style="--member-color: {member.avatarColor || '#0066cc'}"
                           >
-                            {member.avatarEmoji || '✨'} {member.displayName}
+                            {#if memberIsInst}
+                              <Icon name="graduationCap" size={11} />
+                            {:else}
+                              <span class="assignee-dot" aria-hidden="true"></span>
+                            {/if}
+                            <span>{member.displayName}</span>
                           </span>
                         {/if}
                       {/each}
@@ -400,13 +448,17 @@
                         <span class="cat-badge">{card.category}</span>
                       {/if}
                       {#if card.priority === 'high'}
-                        <span class="priority-badge priority-high">🔥 ด่วน</span>
+                        <span class="priority-badge priority-high">
+                          <Icon name="flame" size={11} />
+                          <span>ด่วน</span>
+                        </span>
                       {:else if card.priority === 'low'}
-                        <span class="priority-badge priority-low">🌿 ชิล</span>
+                        <span class="priority-badge priority-low">ไม่รีบ</span>
                       {/if}
                       {#if card.dueDate}
                         <span class="due-badge {dueState ? `due-${dueState}` : ''}">
-                          ⏰ {formatDateShort(card.dueDate)}
+                          <Icon name="calendar" size={11} />
+                          <span>{formatDateShort(card.dueDate)}</span>
                         </span>
                       {/if}
                     </div>
@@ -416,11 +468,12 @@
                         <button
                           type="button"
                           class="mini-btn"
-                          title={card.pinned ? 'ถอนหมุด' : 'ปักหมุด'}
-                          aria-label={card.pinned ? 'ถอนหมุด' : 'ปักหมุด'}
+                          class:active={card.pinned}
+                          title={card.pinned ? 'ถอนหมุด' : 'ปักหมุดไว้บนสุด'}
+                          aria-label={card.pinned ? 'ถอนหมุด' : 'ปักหมุดไว้บนสุด'}
                           onclick={(e) => { e.stopPropagation(); store.togglePin(card.id); }}
                         >
-                          {card.pinned ? '📍' : '📌'}
+                          <Icon name="pin" size={12} />
                         </button>
                         <button
                           type="button"
@@ -429,19 +482,16 @@
                           aria-label="แก้ไขโน้ต"
                           onclick={(e) => { e.stopPropagation(); store.ui.cardModal = { open: true, cardId: card.id, mode: 'edit', defaultColId: col.id }; }}
                         >
-                          ✏️
+                          <Icon name="edit" size={12} />
                         </button>
                         <button
                           type="button"
                           class="mini-btn"
                           title="ลบโน้ต"
                           aria-label="ลบโน้ต"
-                          onclick={(e) => {
-                            e.stopPropagation();
-                            if (confirm(`ลบ Post-it "${card.title}" ใช่ไหม?`)) store.deleteCard(card.id);
-                          }}
+                          onclick={(e) => onDeleteCard(e, card)}
                         >
-                          🗑️
+                          <Icon name="trash" size={12} />
                         </button>
                       </div>
                     {/if}
@@ -454,13 +504,26 @@
                   {/if}
 
                   {#if card.reference}
-                    <div class="card-resource" title={card.reference}>🔗 {card.reference}</div>
+                    <div class="card-resource" title={card.reference}>
+                      <Icon name="paperclip" size={11} />
+                      <span>{card.reference}</span>
+                    </div>
+                  {/if}
+
+                  {#if card.feedback}
+                    <div class="card-feedback-strip">
+                      <Icon name="graduationCap" size={13} />
+                      <span><strong>ข้อเสนอแนะ:</strong> {card.feedback}</span>
+                    </div>
                   {/if}
 
                   {#if checklist.length > 0}
                     <div class="card-checklist">
                       <div class="card-checklist-row" class:all-done={doneCount === checklist.length}>
-                        <span>☑ รายการย่อย</span>
+                        <span>
+                          <Icon name="checkSquare" size={12} />
+                          <span>รายการย่อย</span>
+                        </span>
                         <span>{doneCount}/{checklist.length}</span>
                       </div>
                       <div class="mini-progress-track">
@@ -470,7 +533,21 @@
                   {/if}
 
                   <div class="card-footer">
-                    <span>📖 ดูรายละเอียด</span>
+                    <div class="card-footer-left">
+                      <button
+                        type="button"
+                        class="vote-pill-btn"
+                        class:voted={hasVoted}
+                        disabled={!store.canEditActiveBoard}
+                        title={store.canEditActiveBoard ? 'เห็นด้วย / ถูกใจไอเดียนี้' : 'โหมดดูอย่างเดียว'}
+                        aria-label="เห็นด้วย {votes.length} คน"
+                        onclick={(e) => { e.stopPropagation(); store.toggleCardVote(card.id); }}
+                      >
+                        <Icon name="thumbsUp" size={11} />
+                        <span>{votes.length > 0 ? votes.length : 'เห็นด้วย'}</span>
+                      </button>
+                    </div>
+
                     <div class="card-footer-right">
                       {#if store.canEditActiveBoard && store.activeBoard.columns.length > 1}
                         <span class="touch-move-btns">
@@ -482,7 +559,7 @@
                               aria-label="ย้ายไปคอลัมน์ก่อนหน้า"
                               onclick={(e) => stepMoveCard(e, card, colIndex, -1)}
                             >
-                              ◀
+                              <Icon name="chevronLeft" size={13} />
                             </button>
                           {/if}
                           {#if colIndex < store.activeBoard.columns.length - 1}
@@ -493,7 +570,7 @@
                               aria-label="ย้ายไปคอลัมน์ถัดไป"
                               onclick={(e) => stepMoveCard(e, card, colIndex, 1)}
                             >
-                              ▶
+                              <Icon name="chevronRight" size={13} />
                             </button>
                           {/if}
                         </span>
@@ -504,10 +581,11 @@
                           class="quick-done-btn"
                           onclick={(e) => { e.stopPropagation(); store.moveCard(card.id, store.doneColumnId, null); }}
                         >
-                          ✓ เสร็จ
+                          <Icon name="check" size={11} strokeWidth={2.4} />
+                          <span>เสร็จ</span>
                         </button>
                       {/if}
-                      <span>{formatDateShort(card.updatedAt)}</span>
+                      <span class="tabular-nums">{formatDateShort(card.updatedAt)}</span>
                     </div>
                   </div>
                 </article>
@@ -528,7 +606,7 @@
                     rows="2"
                     autofocus
                     bind:value={composerText}
-                    placeholder="พิมพ์ชื่องาน แล้วกด Enter..."
+                    placeholder="พิมพ์ไอเดีย คำถาม หรือชื่องาน แล้วกด Enter..."
                     onkeydown={(e) => {
                       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitComposer(col.id); }
                       else if (e.key === 'Escape') composerColId = null;
@@ -549,13 +627,14 @@
                     </div>
                     <div class="quick-actions">
                       <button type="button" class="btn btn-ink-ghost" onclick={() => (composerColId = null)}>ยกเลิก</button>
-                      <button type="button" class="btn btn-ink-primary" onclick={() => submitComposer(col.id)}>แปะ!</button>
+                      <button type="button" class="btn btn-ink-primary" onclick={() => submitComposer(col.id)}>แปะโน้ต</button>
                     </div>
                   </div>
                 </div>
               {:else}
                 <button type="button" class="quick-add-trigger" onclick={() => openComposer(col.id)}>
-                  <span>＋</span> แปะ Post-it ในคอลัมน์นี้
+                  <Icon name="plus" size={15} />
+                  <span>แปะโน้ตในคอลัมน์นี้</span>
                 </button>
               {/if}
             </div>
@@ -569,7 +648,8 @@
           class="add-column-card liquid-glass"
           onclick={() => (store.ui.columnModal = { open: true, colId: null })}
         >
-          <span>＋</span> เพิ่มคอลัมน์ใหม่
+          <Icon name="plus" size={16} />
+          <span>เพิ่มคอลัมน์ใหม่</span>
         </button>
       {/if}
     </div>
@@ -582,7 +662,7 @@
     style="left: {touchDrag.x}px; top: {touchDrag.y}px; width: {touchDrag.width}px;"
     aria-hidden="true"
   >
-    <div class="touch-drag-ghost-label">✋ กำลังย้าย Post-it...</div>
+    <div class="touch-drag-ghost-label">กำลังย้ายโน้ต</div>
     <div class="touch-drag-ghost-title">{touchDrag.title}</div>
   </div>
 {/if}

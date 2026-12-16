@@ -1,4 +1,4 @@
-import { BOARD_TEMPLATES, AVATAR_PRESETS } from './defaultData.js';
+import { BOARD_TEMPLATES, AVATAR_PRESETS, ROLE_PRESETS, isInstructorRole, getAvatarInitials } from './defaultData.js';
 import { BUILTIN_THEMES, applyThemeConfig } from './themes.js';
 import { isSupabaseConfigured, supabaseRest } from './supabase.js';
 import { extractBoardSnapshot, mergeBoardConflict } from './merge.js';
@@ -11,7 +11,7 @@ const LOCAL_SESSION_KEY = 'glassboard_session_v1';
 const PENDING_JOIN_KEY = 'glassboard_pending_join_v1';
 const REST_SYNC_INTERVAL_MS = 4000;
 
-export { BOARD_TEMPLATES, AVATAR_PRESETS };
+export { BOARD_TEMPLATES, AVATAR_PRESETS, ROLE_PRESETS, isInstructorRole, getAvatarInitials };
 
 export const NOTE_COLORS = [
   { id: 'yellow', label: 'เหลือง' },
@@ -131,6 +131,7 @@ function createAppStore() {
     activeBoardId: savedPrefs.activeBoardId || null,
     activeMemberTab: 'all',
     compactMode: Boolean(savedPrefs.compactMode),
+    projectorMode: false,
     sidebarCollapsed: Boolean(savedPrefs.sidebarCollapsed),
     customThemes: [],
     boards: []
@@ -155,11 +156,31 @@ function createAppStore() {
     boardModal: { open: false, editBoardId: null },
     joinModalOpen: false,
     membersModalOpen: false,
+    codeOverlayOpen: false,
     themeStudioOpen: false,
     columnModal: { open: false, colId: null },
     activityModalOpen: false,
-    profileModalOpen: false
+    profileModalOpen: false,
+    confirmDialog: { open: false, title: '', message: '', confirmLabel: 'ยืนยัน', cancelLabel: 'ยกเลิก', danger: false }
   });
+
+  let confirmResolver = null;
+
+  function requestConfirm({ title, message = '', confirmLabel = 'ยืนยัน', cancelLabel = 'ยกเลิก', danger = false }) {
+    return new Promise((resolve) => {
+      confirmResolver = resolve;
+      ui.confirmDialog = { open: true, title, message, confirmLabel, cancelLabel, danger };
+    });
+  }
+
+  function resolveConfirm(answer) {
+    ui.confirmDialog.open = false;
+    if (confirmResolver) {
+      const fn = confirmResolver;
+      confirmResolver = null;
+      fn(Boolean(answer));
+    }
+  }
 
   let syncTimer = null;
   let syncTick = 0;
@@ -216,6 +237,15 @@ function createAppStore() {
 
   const canEditActiveBoard = $derived(currentUserBoardRole === 'owner' || currentUserBoardRole === 'editor');
 
+  const isCurrentUserInstructor = $derived(
+    currentUserBoardRole === 'owner' || isInstructorRole(currentUser?.roleTag)
+  );
+
+  const nonOwnerMembers = $derived(activeBoardMembers.filter((m) => m.role !== 'owner'));
+  const allNonOwnersLocked = $derived(
+    nonOwnerMembers.length > 0 && nonOwnerMembers.every((m) => m.role === 'viewer')
+  );
+
   const allThemes = $derived([...BUILTIN_THEMES, ...(workspace.customThemes || [])]);
 
   function getThemeById(id) {
@@ -266,7 +296,7 @@ function createAppStore() {
 
   const doneColumnId = $derived.by(() => {
     if (!activeBoard || !activeBoard.columns.length) return null;
-    const explicit = activeBoard.columns.find((c) => c.id === 'col-done' || /เสร็จ|done|ปล่อย|ส่งมอบ/i.test(c.title));
+    const explicit = activeBoard.columns.find((c) => c.id === 'col-done' || /เสร็จ|done|ปล่อย|ส่งมอบ|ผ่าน|สรุป|ตอบแล้ว/i.test(c.title));
     return explicit ? explicit.id : activeBoard.columns[activeBoard.columns.length - 1].id;
   });
 
@@ -291,7 +321,7 @@ function createAppStore() {
         .map((id) => resolveMember(id)?.displayName || '')
         .join(' ');
       const hay = [
-        card.title, card.description, card.category, card.reference, assigneeNames,
+        card.title, card.description, card.feedback, card.category, card.reference, assigneeNames,
         ...(card.checklist || []).map((i) => i.text)
       ].join(' ').toLowerCase();
       if (!hay.includes(q)) return false;
@@ -468,7 +498,7 @@ function createAppStore() {
         cloud.connected = true;
         cloud.lastSyncAt = new Date().toISOString();
         if (mergedWith) {
-          addToast(`🔀 ผสานการแก้ไขร่วมกับ ${mergedWith} อัตโนมัติแล้ว`);
+          addToast(`ผสานการแก้ไขร่วมกับ ${mergedWith} อัตโนมัติแล้ว`);
         }
         return true;
       }
@@ -495,7 +525,7 @@ function createAppStore() {
           cloud.pendingSync = pendingWrites.size > 0;
           cloud.lastError = '';
           cloud.connected = true;
-          addToast(`⚡ ซิงค์เวอร์ชันล่าสุดจาก ${mergedWith} แล้ว`);
+          addToast(`ซิงค์เวอร์ชันล่าสุดจาก ${mergedWith} แล้ว`);
           return true;
         }
         // Retry save_app_board with merged board state against fresh.version
@@ -505,7 +535,7 @@ function createAppStore() {
       if (data?.error === 'FORBIDDEN') {
         pendingWrites.delete(board.id);
         cloud.pendingSync = pendingWrites.size > 0;
-        addToast('🔒 บัญชีของคุณมีสิทธิ์ดูอย่างเดียวในบอร์ดนี้');
+        addToast('บัญชีของคุณมีสิทธิ์ดูอย่างเดียวในบอร์ดนี้');
         return false;
       }
 
@@ -522,7 +552,7 @@ function createAppStore() {
       cloud.saving = true;
       try {
         const ok = await pushBoardWithMerge(board, pending.actor, pending.actionLabel);
-        if (ok) addToast('☁️ ซิงค์ข้อมูลที่ค้างไว้ขึ้น Cloud เรียบร้อย');
+        if (ok) addToast('ซิงค์ข้อมูลที่ค้างไว้ขึ้น Cloud เรียบร้อย');
       } catch (err) {
         cloud.lastError = err?.message || 'ซิงค์ไม่สำเร็จ';
       } finally {
@@ -592,9 +622,9 @@ function createAppStore() {
           }
           syncedSnapshots.set(board.id, extractBoardSnapshot(board));
           syncBodyTheme();
-          addToast(`⚡ ${freshRow.updated_by || 'เพื่อนร่วมทีม'}: ${freshRow.last_action || 'อัปเดตบอร์ด'}`);
+          addToast(`${freshRow.updated_by || 'เพื่อนร่วมทีม'}: ${freshRow.last_action || 'อัปเดตบอร์ด'}`);
         } else if (showUpToDateToast) {
-          addToast('✅ ข้อมูลบอร์ดเป็นเวอร์ชันล่าสุดแล้ว');
+          addToast('ข้อมูลบอร์ดเป็นเวอร์ชันล่าสุดแล้ว');
         }
 
         board.members = mapMemberRows(mRows);
@@ -693,7 +723,7 @@ function createAppStore() {
       else stopActiveBoardSync();
     } catch (err) {
       cloud.lastError = err?.message || 'โหลดข้อมูลไม่สำเร็จ';
-      addToast('⚠️ ' + cloud.lastError);
+      addToast('โหลดข้อมูลไม่สำเร็จ: ' + cloud.lastError);
     }
   }
 
@@ -701,11 +731,11 @@ function createAppStore() {
     const board = activeBoard;
     if (!board) return;
     if (!canEditActiveBoard && !localOnly) {
-      addToast('👁️ คุณมีสิทธิ์ดูอย่างเดียวในบอร์ดนี้');
+      addToast('คุณมีสิทธิ์ดูอย่างเดียวในบอร์ดนี้');
       return;
     }
 
-    const actor = currentUser ? `${currentUser.avatarEmoji} ${currentUser.displayName}` : 'User';
+    const actor = currentUser ? currentUser.displayName : 'User';
 
     if (!localOnly && actionLabel) {
       if (!Array.isArray(board.activities)) board.activities = [];
@@ -727,7 +757,7 @@ function createAppStore() {
         pendingWrites.set(board.id, { actor, actionLabel });
         cloud.pendingSync = true;
         cloud.lastError = err?.message || 'ซิงค์ไม่สำเร็จ';
-        addToast('📡 ออฟไลน์/ซิงค์ไม่สำเร็จ — เก็บไว้รอซิงค์อัตโนมัติเมื่อต่อเน็ต');
+        addToast('ออฟไลน์หรือซิงค์ไม่สำเร็จ — เก็บไว้รอซิงค์อัตโนมัติเมื่อต่อเน็ต');
       } finally {
         cloud.saving = false;
       }
@@ -779,7 +809,7 @@ function createAppStore() {
       const { user: authUser } = await supabaseRest.auth.signInWithPassword(email, password);
       const user = await hydrateSupabaseProfile(authUser);
       await enterWorkspace(user);
-      addToast(`ยินดีต้อนรับกลับ ${user.avatarEmoji} ${user.displayName}`);
+      addToast(`ยินดีต้อนรับกลับ ${user.displayName}`);
       return;
     }
 
@@ -800,7 +830,7 @@ function createAppStore() {
     };
     writeJson(LOCAL_SESSION_KEY, sessionUser);
     await enterWorkspace(sessionUser);
-    addToast(`ยินดีต้อนรับกลับ ${sessionUser.avatarEmoji} ${sessionUser.displayName}`);
+    addToast(`ยินดีต้อนรับกลับ ${sessionUser.displayName}`);
   }
 
   async function register({ displayName, email, password, roleTag, avatarEmoji, avatarColor }) {
@@ -826,7 +856,7 @@ function createAppStore() {
       );
       const user = await hydrateSupabaseProfile(authUser);
       await enterWorkspace(user);
-      addToast(`สร้างบัญชีสำเร็จ! ยินดีต้อนรับ ${avatarEmoji} ${displayName}`);
+      addToast(`สร้างบัญชีสำเร็จ ยินดีต้อนรับ ${displayName}`);
       return { needsEmailConfirmation: false, email };
     }
 
@@ -856,7 +886,7 @@ function createAppStore() {
   async function resendConfirmationEmail(email) {
     if (!cloud.configured) return;
     await supabaseRest.auth.resendConfirmation(email);
-    addToast('ส่งอีเมลยืนยันใหม่เรียบร้อยแล้ว 📧');
+    addToast('ส่งอีเมลยืนยันใหม่เรียบร้อยแล้ว');
   }
 
   async function requestPasswordReset(email) {
@@ -875,7 +905,7 @@ function createAppStore() {
       const user = await hydrateSupabaseProfile(session.user);
       await enterWorkspace(user);
     }
-    addToast('ตั้งรหัสผ่านใหม่เรียบร้อยแล้ว 🔐');
+    addToast('ตั้งรหัสผ่านใหม่เรียบร้อยแล้ว');
   }
 
   async function cancelPasswordReset() {
@@ -949,7 +979,7 @@ function createAppStore() {
       if (!currentUser.isCloud) saveBoardToLocalStore(b);
     });
 
-    addToast('อัปเดตโปรไฟล์เรียบร้อย ✨');
+    addToast('อัปเดตโปรไฟล์เรียบร้อย');
   }
 
   async function logout() {
@@ -1048,7 +1078,7 @@ function createAppStore() {
     workspace.boards = [...workspace.boards, newBoard];
     syncedSnapshots.set(newBoard.id, extractBoardSnapshot(newBoard));
     await selectBoard(newBoard.id);
-    addToast(`สร้างบอร์ด "${newBoard.icon} ${newBoard.title}" แล้ว (รหัสเชิญ: ${newBoard.inviteCode})`);
+    addToast(`สร้างบอร์ด "${newBoard.title}" แล้ว (รหัสเข้าห้อง: ${newBoard.inviteCode})`);
   }
 
   function updateBoardMeta(boardId, { title, subtitle, icon, themeId, useMemberTabs }) {
@@ -1100,7 +1130,7 @@ function createAppStore() {
       if (!data?.ok) throw new Error('ไม่พบบอร์ดที่ตรงกับรหัสเชิญนี้');
       await loadCloudWorkspace();
       await selectBoard(data.board_id);
-      addToast(`เข้าร่วมบอร์ด "${data.title}" เรียบร้อย! 🎉`);
+      addToast(`เข้าร่วมบอร์ด "${data.title}" เรียบร้อย`);
       return;
     }
 
@@ -1122,7 +1152,7 @@ function createAppStore() {
     }
     loadLocalDataForUser(currentUser);
     await selectBoard(found.id);
-    addToast(`เข้าร่วมบอร์ด "${found.title}" เรียบร้อย! 🎉`);
+    addToast(`เข้าร่วมบอร์ด "${found.title}" เรียบร้อย`);
   }
 
   async function changeMemberRole(targetUserId, newRole) {
@@ -1179,6 +1209,58 @@ function createAppStore() {
     }
   }
 
+  async function setAllNonOwnerRole(newRole) {
+    const board = activeBoard;
+    if (!board || currentUserBoardRole !== 'owner') return;
+    const targets = (board.members || []).filter((m) => m.role !== 'owner' && m.role !== newRole);
+    if (targets.length === 0) {
+      addToast(newRole === 'viewer' ? 'สมาชิกทุกคนอยู่ในโหมดดูอย่างเดียวแล้ว' : 'สมาชิกทุกคนสามารถแก้ไขได้แล้ว');
+      return;
+    }
+    for (const m of targets) {
+      if (currentUser?.isCloud && cloud.configured) {
+        try {
+          await supabaseRest.rest.rpc('update_board_member_role', {
+            p_board_id: board.id,
+            p_target_user_id: m.userId,
+            p_new_role: newRole
+          });
+        } catch {}
+      }
+      m.role = newRole;
+    }
+    if (!currentUser?.isCloud) saveBoardToLocalStore(board);
+    addToast(
+      newRole === 'viewer'
+        ? 'ล็อกบอร์ดชั่วคราวแล้ว — นักศึกษาอยู่ในโหมดดูอย่างเดียว'
+        : 'ปลดล็อกบอร์ดแล้ว — นักศึกษาแก้ไขและแปะโน้ตได้'
+    );
+  }
+
+  function toggleProjectorMode() {
+    workspace.projectorMode = !workspace.projectorMode;
+    if (workspace.projectorMode) {
+      workspace.sidebarCollapsed = true;
+      mobileSidebarOpen = false;
+    }
+    savePrefs();
+  }
+
+  function toggleCardVote(cardId) {
+    if (!activeBoard || !currentUser || !canEditActiveBoard) return;
+    const card = activeBoard.cards.find((c) => c.id === cardId);
+    if (!card) return;
+    if (!Array.isArray(card.votes)) card.votes = [];
+    const uidSelf = currentUser.id;
+    const exists = card.votes.includes(uidSelf);
+    if (exists) {
+      card.votes = card.votes.filter((id) => id !== uidSelf);
+    } else {
+      card.votes = [...card.votes, uidSelf];
+    }
+    persistActiveBoard(`${exists ? 'ยกเลิกถูกใจ' : 'ถูกใจ'} "${card.title}"`);
+  }
+
   function moveCard(cardId, targetColId, beforeCardId = null) {
     if (!activeBoard || !canEditActiveBoard) return;
     const idx = activeBoard.cards.findIndex((c) => c.id === cardId);
@@ -1197,9 +1279,9 @@ function createAppStore() {
     }
 
     const targetCol = activeBoard.columns.find((c) => c.id === targetColId);
-    const act = oldColId !== targetColId && targetCol ? `ย้าย "${card.title}" → ${targetCol.emoji} ${targetCol.title}` : `จัดลำดับ "${card.title}"`;
+    const act = oldColId !== targetColId && targetCol ? `ย้าย "${card.title}" → ${targetCol.title}` : `จัดลำดับ "${card.title}"`;
     persistActiveBoard(act);
-    if (oldColId !== targetColId && targetCol) addToast(`ย้ายไป "${targetCol.emoji} ${targetCol.title}" แล้ว`);
+    if (oldColId !== targetColId && targetCol) addToast(`ย้ายไป "${targetCol.title}" แล้ว`);
   }
 
   function addCard(payload) {
@@ -1208,10 +1290,13 @@ function createAppStore() {
       id: uid('card'),
       rotation: randomRotation(),
       createdBy: currentUser?.displayName || 'User',
+      createdByRole: currentUser?.roleTag || '',
+      votes: [],
+      feedback: '',
       ...payload
     });
-    persistActiveBoard(`แปะ Post-it ใหม่: "${payload.title}"`);
-    addToast('แปะ Post-it ใหม่เรียบร้อย 📌');
+    persistActiveBoard(`แปะโน้ตใหม่: "${payload.title}"`);
+    addToast('แปะโน้ตใหม่เรียบร้อย');
   }
 
   function updateCard(cardId, payload) {
@@ -1220,7 +1305,7 @@ function createAppStore() {
     if (!card) return;
     Object.assign(card, payload);
     persistActiveBoard(`แก้ไข "${card.title}"`);
-    addToast('บันทึกการแก้ไขแล้ว 💾');
+    addToast('บันทึกการแก้ไขแล้ว');
   }
 
   function deleteCard(cardId) {
@@ -1228,8 +1313,8 @@ function createAppStore() {
     const target = activeBoard.cards.find((c) => c.id === cardId);
     if (!target) return;
     activeBoard.cards = activeBoard.cards.filter((c) => c.id !== cardId);
-    persistActiveBoard(`ลบ Post-it "${target.title}"`);
-    addToast('ลบ Post-it แล้ว 🗑️');
+    persistActiveBoard(`ลบโน้ต "${target.title}"`);
+    addToast('ลบโน้ตแล้ว');
   }
 
   function duplicateCard(cardId) {
@@ -1240,11 +1325,12 @@ function createAppStore() {
     copy.id = uid('card');
     copy.title = orig.title + ' (สำเนา)';
     copy.pinned = false;
+    copy.votes = [];
     copy.rotation = randomRotation();
     copy.updatedAt = todayIso();
     activeBoard.cards.push(copy);
     persistActiveBoard(`ทำสำเนา "${orig.title}"`);
-    addToast('ทำสำเนา Post-it แล้ว 📋');
+    addToast('ทำสำเนาโน้ตแล้ว');
   }
 
   function togglePin(cardId) {
@@ -1309,7 +1395,7 @@ function createAppStore() {
     activeBoard.themeId = themeId;
     persistActiveBoard(`เปลี่ยนธีมเป็น "${getThemeById(themeId).name}"`);
     syncBodyTheme();
-    addToast(`ใช้ธีม "${getThemeById(themeId).name}" แล้ว 🎨`);
+    addToast(`ใช้ธีม "${getThemeById(themeId).name}" แล้ว`);
   }
 
   async function saveCustomTheme({ name, emoji, config, isShared = false }) {
@@ -1350,7 +1436,7 @@ function createAppStore() {
       persistActiveBoard(`สร้างและใช้ธีมใหม่ "${newTheme.emoji} ${newTheme.name}"`);
     }
     syncBodyTheme();
-    addToast(`บันทึกธีม "${newTheme.emoji} ${newTheme.name}" เรียบร้อย ✨`);
+    addToast(`บันทึกธีม "${newTheme.name}" เรียบร้อย`);
   }
 
   async function deleteCustomTheme(themeId) {
@@ -1370,7 +1456,7 @@ function createAppStore() {
     if (!activeBoard || !canEditActiveBoard) return;
     activeBoard.cards = [];
     persistActiveBoard('ล้าง Post-it ทั้งหมดในบอร์ด');
-    addToast('ล้าง Post-it ทั้งหมดแล้ว 🗑️');
+    addToast('ล้างโน้ตทั้งหมดแล้ว');
   }
 
   function importBoardData(parsed) {
@@ -1381,7 +1467,7 @@ function createAppStore() {
     activeBoard.cards = parsed.cards;
     if (parsed.title || parsed.boardTitle) activeBoard.title = parsed.title || parsed.boardTitle;
     persistActiveBoard('นำเข้าบอร์ดจากไฟล์ JSON');
-    addToast('นำเข้าบอร์ดจาก JSON สำเร็จ 📂');
+    addToast('นำเข้าบอร์ดจาก JSON สำเร็จ');
   }
 
   async function bootstrap() {
@@ -1454,6 +1540,9 @@ function createAppStore() {
     get activeBoardMembers() { return activeBoardMembers; },
     get currentUserBoardRole() { return currentUserBoardRole; },
     get canEditActiveBoard() { return canEditActiveBoard; },
+    get isCurrentUserInstructor() { return isCurrentUserInstructor; },
+    get nonOwnerMembers() { return nonOwnerMembers; },
+    get allNonOwnersLocked() { return allNonOwnersLocked; },
     get allThemes() { return allThemes; },
     get filters() { return filters; },
     get cloud() { return cloud; },
@@ -1470,6 +1559,9 @@ function createAppStore() {
     bootstrap,
     syncNow,
     addToast,
+    requestConfirm,
+    resolveConfirm,
+    toggleProjectorMode,
     savePrefs,
     persistActiveBoard,
     syncBodyTheme,
@@ -1497,9 +1589,11 @@ function createAppStore() {
     deleteBoard,
     joinBoardByCode,
     changeMemberRole,
+    setAllNonOwnerRole,
     removeMember,
 
     moveCard,
+    toggleCardVote,
     addCard,
     updateCard,
     deleteCard,

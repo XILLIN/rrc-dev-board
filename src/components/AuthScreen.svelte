@@ -1,6 +1,7 @@
 <script>
-  import { store, AVATAR_PRESETS } from '../lib/store.svelte.js';
+  import { store, AVATAR_PRESETS, ROLE_PRESETS } from '../lib/store.svelte.js';
   import { pwa } from '../lib/pwa.svelte.js';
+  import Icon from './Icon.svelte';
 
   let tab = $state('login'); // 'login' | 'register' | 'forgot'
   let errorMsg = $state('');
@@ -19,7 +20,8 @@
 
   // Register fields
   let regName = $state('');
-  let regRoleTag = $state('');
+  let regRolePreset = $state('student');
+  let regCustomRole = $state('');
   let regEmail = $state('');
   let regPass = $state('');
   let regPassConfirm = $state('');
@@ -56,13 +58,21 @@
     }, 1000);
   }
 
+  function resolvedRegisterRole() {
+    if (regRolePreset === 'member') {
+      return regCustomRole.trim() || 'สมาชิกทีม';
+    }
+    const found = ROLE_PRESETS.find((r) => r.id === regRolePreset);
+    return found ? found.label : 'นักศึกษา';
+  }
+
   async function onResendConfirm() {
     if (!pendingConfirmEmail || resendCooldown > 0 || busy) return;
     errorMsg = '';
     busy = true;
     try {
       await store.resendConfirmationEmail(pendingConfirmEmail);
-      successMsg = `ส่งลิงก์ยืนยันใหม่ไปที่ ${pendingConfirmEmail} แล้ว กรุณาเช็กกล่องจดหมายหรือโฟลเดอร์ Spam`;
+      successMsg = `ส่งลิงก์ยืนยันใหม่ไปที่ ${pendingConfirmEmail} แล้ว กรุณาตรวจสอบกล่องจดหมายหรือโฟลเดอร์สแปม`;
       startResendCooldown();
     } catch (err) {
       errorMsg = err?.message || 'ส่งอีเมลยืนยันไม่สำเร็จ';
@@ -77,7 +87,7 @@
     successMsg = '';
     const email = loginEmail.trim();
     if (!email || !loginPass) {
-      errorMsg = 'กรุณากรอกอีเมลและรหัสผ่าน';
+      errorMsg = 'กรุณากรอกอีเมลและรหัสผ่านให้ครบถ้วน';
       return;
     }
     busy = true;
@@ -120,8 +130,8 @@
         displayName: regName.trim(),
         email,
         password: regPass,
-        roleTag: regRoleTag.trim() || 'Member',
-        avatarEmoji: regAvatar.emoji,
+        roleTag: resolvedRegisterRole(),
+        avatarEmoji: regName.trim().slice(0, 2).toUpperCase(),
         avatarColor: regAvatar.color
       });
       if (result?.needsEmailConfirmation) {
@@ -130,11 +140,11 @@
         regPass = '';
         regPassConfirm = '';
         tab = 'login';
-        successMsg = `สมัครสมาชิกสำเร็จ! เราส่งลิงก์ยืนยันไปที่ ${email} แล้ว กรุณากดลิงก์ในอีเมล (เช็กโฟลเดอร์ Spam ด้วย) เพื่อเข้าสู่ระบบ`;
+        successMsg = `สมัครสมาชิกสำเร็จ ส่งลิงก์ยืนยันไปที่ ${email} แล้ว กรุณากดยืนยันในอีเมลก่อนเข้าสู่ระบบ`;
         startResendCooldown();
       } else {
         regName = '';
-        regRoleTag = '';
+        regCustomRole = '';
         regEmail = '';
         regPass = '';
         regPassConfirm = '';
@@ -158,7 +168,7 @@
     busy = true;
     try {
       await store.requestPasswordReset(email);
-      successMsg = `ส่งลิงก์ตั้งรหัสผ่านใหม่ไปที่ ${email} เรียบร้อยแล้ว กรุณาเช็กกล่องจดหมายของคุณ`;
+      successMsg = `ส่งลิงก์ตั้งรหัสผ่านใหม่ไปที่ ${email} เรียบร้อยแล้ว กรุณาตรวจสอบกล่องจดหมายของคุณ`;
     } catch (err) {
       errorMsg = err?.message || 'ส่งอีเมลรีเซ็ตรหัสผ่านไม่สำเร็จ';
     } finally {
@@ -202,33 +212,29 @@
 </script>
 
 <div class="auth-screen">
-  <div class="auth-bg-notes" aria-hidden="true">
-    <div class="deco-note note-yellow" style="top:8%; left:7%; --rot:-6deg;">📌 Ideas &amp;<br />Backlog</div>
-    <div class="deco-note note-pink" style="top:16%; right:9%; --rot:5deg;">✨ In Progress<br />Sprint Tasks</div>
-    <div class="deco-note note-sky" style="bottom:14%; left:10%; --rot:4deg;">🧪 Review &amp;<br />Feedback</div>
-    <div class="deco-note note-mint" style="bottom:12%; right:11%; --rot:-5deg;">✅ Done!<br />Ready to Ship</div>
-  </div>
-
   <div class="auth-card liquid-glass-strong">
     <div class="auth-brand">
-      <div class="brand-note" aria-hidden="true">
-        <span class="brand-tape"></span>
-        <span>📌</span>
+      <div class="brand-mark" aria-hidden="true">
+        <Icon name="layers" size={21} strokeWidth={2} />
       </div>
       <div>
         <h1 class="auth-title">GlassBoard</h1>
-        <p class="auth-subtitle">Liquid Glass Post-it Workspace · หลายบอร์ด · ซิงค์ทีมอัตโนมัติ</p>
+        <p class="auth-subtitle">บอร์ดห้องเรียนและงานกลุ่ม สำหรับอาจารย์และนักศึกษา</p>
       </div>
     </div>
 
     {#if store.pendingInviteCode}
       <div class="invite-pending-banner">
-        🔑 เข้าสู่ระบบหรือสมัครสมาชิกเพื่อเข้าร่วมบอร์ด <strong>{store.pendingInviteCode}</strong>
+        <Icon name="key" size={16} />
+        <span>เข้าสู่ระบบหรือสมัครสมาชิกเพื่อเข้าร่วมห้องเรียนรหัส <strong class="tabular-nums">{store.pendingInviteCode}</strong></span>
       </div>
     {/if}
 
     {#if store.authRecoveryMode}
-      <div class="auth-section-title">🔐 ตั้งรหัสผ่านใหม่</div>
+      <div class="auth-section-title">
+        <Icon name="lock" size={18} />
+        <span>ตั้งรหัสผ่านใหม่</span>
+      </div>
 
       {#if errorMsg}
         <div class="auth-error" role="alert">{errorMsg}</div>
@@ -253,7 +259,7 @@
               aria-label={showPass ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
               onclick={() => (showPass = !showPass)}
             >
-              {showPass ? '🙈' : '👁️'}
+              <Icon name={showPass ? 'eyeOff' : 'eye'} size={16} />
             </button>
           </div>
         </div>
@@ -270,7 +276,8 @@
           />
         </div>
         <button type="submit" class="btn btn-primary btn-block" disabled={busy}>
-          {busy ? 'กำลังบันทึก...' : '✅ บันทึกรหัสผ่านใหม่ & เข้าใช้งาน'}
+          <Icon name="check" size={16} />
+          <span>{busy ? 'กำลังบันทึก...' : 'บันทึกรหัสผ่านใหม่และเข้าใช้งาน'}</span>
         </button>
         <button type="button" class="btn btn-glass btn-block" onclick={() => store.cancelPasswordReset()}>
           ยกเลิก
@@ -319,7 +326,8 @@
             disabled={resendCooldown > 0 || busy}
             onclick={onResendConfirm}
           >
-            {resendCooldown > 0 ? `ส่งอีกครั้งได้ใน ${resendCooldown} วิ` : '📧 ส่งอีเมลยืนยันอีกครั้ง'}
+            <Icon name="mail" size={14} />
+            <span>{resendCooldown > 0 ? `ส่งอีกครั้งใน ${resendCooldown} วิ` : 'ส่งอีเมลยืนยันอีกครั้ง'}</span>
           </button>
         </div>
       {/if}
@@ -332,7 +340,7 @@
               id="loginEmail"
               type="email"
               bind:value={loginEmail}
-              placeholder="name@example.com"
+              placeholder="name@university.ac.th"
               required
               autocomplete="username"
             />
@@ -355,7 +363,7 @@
                 id="loginPass"
                 type={showPass ? 'text' : 'password'}
                 bind:value={loginPass}
-                placeholder="รหัสผ่านของคุณ"
+                placeholder="กรอกรหัสผ่านของคุณ"
                 required
                 autocomplete="current-password"
               />
@@ -365,53 +373,73 @@
                 aria-label={showPass ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
                 onclick={() => (showPass = !showPass)}
               >
-                {showPass ? '🙈' : '👁️'}
+                <Icon name={showPass ? 'eyeOff' : 'eye'} size={16} />
               </button>
             </div>
           </div>
           <button type="submit" class="btn btn-primary btn-block" disabled={busy}>
-            {busy ? 'กำลังเข้าสู่ระบบ...' : '🔐 เข้าสู่ระบบ'}
+            <span>{busy ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ'}</span>
           </button>
         </form>
       {:else if tab === 'register'}
         <form class="auth-form" onsubmit={onRegister}>
-          <div class="form-grid">
-            <div class="form-field">
-              <label for="regName">ชื่อที่แสดง</label>
-              <input
-                id="regName"
-                type="text"
-                bind:value={regName}
-                placeholder="เช่น Alex, Mind..."
-                maxlength="32"
-                required
-              />
-            </div>
-            <div class="form-field">
-              <label for="regRoleTag">ตำแหน่ง / บทบาท</label>
-              <input
-                id="regRoleTag"
-                type="text"
-                bind:value={regRoleTag}
-                placeholder="เช่น Developer, Designer"
-                maxlength="28"
-              />
-            </div>
+          <div class="form-field">
+            <label for="regName">ชื่อที่แสดงในห้องเรียน</label>
+            <input
+              id="regName"
+              type="text"
+              bind:value={regName}
+              placeholder="เช่น อ.สมชาย หรือ นศ.ณัฐพล (รหัส 6601...)"
+              maxlength="32"
+              required
+            />
           </div>
 
           <div class="form-field">
-            <span class="field-label">เลือกไอคอนโปรไฟล์</span>
-            <div class="avatar-preset-row">
-              {#each AVATAR_PRESETS as av (av.emoji)}
+            <span class="field-label">บทบาทของคุณ</span>
+            <div class="role-preset-grid">
+              {#each ROLE_PRESETS as r (r.id)}
                 <button
                   type="button"
-                  class="avatar-preset-btn"
-                  class:active={regAvatar.emoji === av.emoji && regAvatar.color === av.color}
+                  class="role-preset-btn"
+                  class:active={regRolePreset === r.id}
+                  onclick={() => (regRolePreset = r.id)}
+                >
+                  <Icon name={r.isInstructor ? 'graduationCap' : r.id === 'student' ? 'bookOpen' : 'user'} size={15} />
+                  <span>{r.label}</span>
+                </button>
+              {/each}
+            </div>
+          </div>
+
+          {#if regRolePreset === 'member'}
+            <div class="form-field">
+              <label for="regCustomRole">ระบุตำแหน่งหรือกลุ่ม</label>
+              <input
+                id="regCustomRole"
+                type="text"
+                bind:value={regCustomRole}
+                placeholder="เช่น กลุ่ม 3, Developer, Designer"
+                maxlength="28"
+              />
+            </div>
+          {/if}
+
+          <div class="form-field">
+            <span class="field-label">สีประจำตัว</span>
+            <div class="avatar-preset-row">
+              {#each AVATAR_PRESETS as av (av.color)}
+                <button
+                  type="button"
+                  class="avatar-color-dot"
+                  class:active={regAvatar.color === av.color}
                   style="--av-color: {av.color}"
-                  aria-label="เลือกไอคอน {av.emoji}"
+                  aria-label="เลือกสี {av.label}"
                   onclick={() => (regAvatar = av)}
                 >
-                  {av.emoji}
+                  {#if regAvatar.color === av.color}
+                    <Icon name="check" size={14} strokeWidth={2.4} />
+                  {/if}
                 </button>
               {/each}
             </div>
@@ -423,7 +451,7 @@
               id="regEmail"
               type="email"
               bind:value={regEmail}
-              placeholder="name@example.com"
+              placeholder="name@university.ac.th"
               required
               autocomplete="email"
             />
@@ -431,7 +459,7 @@
 
           <div class="form-grid">
             <div class="form-field">
-              <label for="regPass">รหัสผ่าน (≥ 6 ตัว)</label>
+              <label for="regPass">รหัสผ่าน (อย่างน้อย 6 ตัว)</label>
               <div class="password-input-wrap">
                 <input
                   id="regPass"
@@ -448,7 +476,7 @@
                   aria-label={showPass ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
                   onclick={() => (showPass = !showPass)}
                 >
-                  {showPass ? '🙈' : '👁️'}
+                  <Icon name={showPass ? 'eyeOff' : 'eye'} size={16} />
                 </button>
               </div>
             </div>
@@ -467,12 +495,15 @@
           </div>
 
           <button type="submit" class="btn btn-primary btn-block" disabled={busy}>
-            {busy ? 'กำลังสร้างบัญชี...' : '✨ สมัครสมาชิก & เริ่มใช้งาน'}
+            <span>{busy ? 'กำลังสร้างบัญชี...' : 'สมัครสมาชิกและเริ่มใช้งาน'}</span>
           </button>
         </form>
       {:else}
         <form class="auth-form" onsubmit={onForgotSubmit}>
-          <div class="auth-section-title">🔑 รีเซ็ตรหัสผ่าน</div>
+          <div class="auth-section-title">
+            <Icon name="key" size={18} />
+            <span>รีเซ็ตรหัสผ่าน</span>
+          </div>
           <p class="sync-hint">กรอกอีเมลที่ใช้สมัครสมาชิก ระบบจะส่งลิงก์สำหรับตั้งรหัสผ่านใหม่ไปให้ทางอีเมล</p>
           <div class="form-field">
             <label for="forgotEmail">อีเมล</label>
@@ -480,16 +511,18 @@
               id="forgotEmail"
               type="email"
               bind:value={forgotEmail}
-              placeholder="name@example.com"
+              placeholder="name@university.ac.th"
               required
               autocomplete="email"
             />
           </div>
           <button type="submit" class="btn btn-primary btn-block" disabled={busy}>
-            {busy ? 'กำลังส่งอีเมล...' : '📧 ส่งลิงก์รีเซ็ตรหัสผ่าน'}
+            <Icon name="mail" size={15} />
+            <span>{busy ? 'กำลังส่งอีเมล...' : 'ส่งลิงก์รีเซ็ตรหัสผ่าน'}</span>
           </button>
           <button type="button" class="btn btn-glass btn-block" onclick={() => switchTab('login')}>
-            ← กลับไปหน้าเข้าสู่ระบบ
+            <Icon name="arrowLeft" size={15} />
+            <span>กลับไปหน้าเข้าสู่ระบบ</span>
           </button>
         </form>
       {/if}
@@ -514,11 +547,15 @@
     {/if}
 
     <div class="auth-mode-footer">
-      <span class="auth-mode-dot" class:online={store.cloud.configured}></span>
-      <span>{store.cloud.configured ? 'เชื่อมต่อฐานข้อมูล Cloud พร้อมใช้งาน' : 'โหมด Local (เก็บข้อมูลบนอุปกรณ์นี้)'}</span>
+      <span class="auth-mode-status">
+        <span class="auth-mode-dot" class:online={store.cloud.configured}></span>
+        <span>{store.cloud.configured ? 'ซิงค์ห้องเรียนผ่าน Cloud พร้อมใช้งาน' : 'โหมด Local (บันทึกบนอุปกรณ์นี้)'}</span>
+      </span>
       {#if pwa.showInstallButton}
-        <span>·</span>
-        <button type="button" class="btn-link" onclick={() => pwa.triggerInstall()}>📲 บันทึกเป็นแอพ</button>
+        <button type="button" class="btn-link" onclick={() => pwa.triggerInstall()}>
+          <Icon name="smartphone" size={13} />
+          <span>ติดตั้งเป็นแอพ</span>
+        </button>
       {/if}
     </div>
   </div>

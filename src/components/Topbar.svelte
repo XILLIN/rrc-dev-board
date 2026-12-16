@@ -1,5 +1,6 @@
 <script>
-  import { store, NOTE_COLORS, todayIso } from '../lib/store.svelte.js';
+  import { store, NOTE_COLORS, todayIso, isInstructorRole } from '../lib/store.svelte.js';
+  import Icon from './Icon.svelte';
 
   let menuOpen = $state(false);
   let fileInput = $state(null);
@@ -8,7 +9,7 @@
     if (!store.activeBoard?.useMemberTabs) return null;
     const tab = store.workspace.activeMemberTab;
     if (tab === 'all') return null;
-    if (tab === 'unassigned') return { displayName: 'ยังไม่ระบุผู้รับผิดชอบ', roleTag: '', avatarEmoji: '❔' };
+    if (tab === 'unassigned') return { displayName: 'ยังไม่ระบุผู้รับผิดชอบ', roleTag: '' };
     return store.resolveMember(tab);
   });
 
@@ -43,7 +44,7 @@
     a.download = `${board.id}-${todayIso()}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    store.addToast('ส่งออกบอร์ดเป็น JSON แล้ว 💾');
+    store.addToast('ส่งออกบอร์ดเป็นไฟล์ JSON แล้ว');
   }
 
   function onFileSelected(e) {
@@ -54,42 +55,39 @@
       try {
         store.importBoardData(JSON.parse(String(reader.result)));
       } catch (err) {
-        alert(err?.message || 'ไฟล์ JSON ไม่ถูกต้อง');
+        store.addToast(err?.message || 'ไฟล์ JSON ไม่ถูกต้อง');
       }
     };
     reader.readAsText(file);
+  }
+
+  async function onClearAllCards() {
+    menuOpen = false;
+    const ok = await store.requestConfirm({
+      title: 'ล้างโน้ตทั้งหมดในบอร์ดนี้?',
+      message: 'โน้ตทุกใบในคอลัมน์ทั้งหมดจะถูกลบออกอย่างถาวรและไม่สามารถกู้คืนได้',
+      confirmLabel: 'ล้างโน้ตทั้งหมด',
+      danger: true
+    });
+    if (ok) store.clearActiveBoardCards();
   }
 </script>
 
 <svelte:window onclick={() => (menuOpen = false)} />
 
 {#if store.activeBoard}
-  <!-- Floating Liquid Glass Toolbar -->
+  <!-- Tier 1: Primary Floating Liquid Glass Toolbar -->
   <header class="topbar liquid-glass">
     <div class="topbar-left">
       <button
         type="button"
         class="btn btn-glass btn-icon-sq"
-        title="เปิด/พับแถบบอร์ด"
-        aria-label="เปิดหรือพับแถบบอร์ด"
+        title="เปิดหรือพับแถบด้านข้าง"
+        aria-label="เปิดหรือพับแถบด้านข้าง"
         onclick={toggleSidebar}
       >
-        ☰
+        <Icon name="sidebar" size={17} />
       </button>
-
-      {#if store.canEditActiveBoard}
-        <button
-          type="button"
-          class="board-icon-badge"
-          title="ตั้งค่าบอร์ดนี้"
-          aria-label="ตั้งค่าบอร์ดนี้"
-          onclick={() => (store.ui.boardModal = { open: true, editBoardId: store.activeBoard?.id })}
-        >
-          {store.activeBoard.icon || '📌'}
-        </button>
-      {:else}
-        <div class="board-icon-badge" aria-hidden="true">{store.activeBoard.icon || '📌'}</div>
-      {/if}
 
       <div class="brand-text">
         <div class="brand-title-row">
@@ -98,7 +96,7 @@
               class="board-title"
               contenteditable="true"
               spellcheck="false"
-              title="คลิกเพื่อแก้ชื่อบอร์ด"
+              title="คลิกเพื่อแก้ไขชื่อบอร์ด"
               onblur={handleTitleBlur}
               onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }}
             >
@@ -112,65 +110,121 @@
             <button
               type="button"
               class="sync-pill sync-pill-btn"
-              class:sync-live={store.cloud.connected && !store.cloud.lastError && !store.cloud.pendingSync}
-              class:sync-pending={store.cloud.pendingSync}
-              class:sync-error={Boolean(store.cloud.lastError) && !store.cloud.pendingSync}
-              title="คลิกเพื่อซิงค์บอร์ดผ่าน REST API ทันที (อัตโนมัติทุก 4 วิ)"
+              title="คลิกเพื่อซิงค์บอร์ดล่าสุดทันที (อัตโนมัติทุก 4 วินาที)"
               onclick={() => store.syncNow()}
             >
-              {#if store.cloud.saving || store.cloud.syncing}
-                ☁️ กำลังซิงค์...
-              {:else if store.cloud.pendingSync}
-                🟠 รอซิงค์ (ลองใหม่)
-              {:else if store.cloud.lastError}
-                ⚠ ซิงค์ขัดข้อง (ลองใหม่)
-              {:else if store.cloud.connected}
-                🟢 REST Sync
-              {:else}
-                ⏳ กำลังเชื่อม...
-              {/if}
+              <span
+                class="status-dot"
+                class:live={store.cloud.connected && !store.cloud.lastError && !store.cloud.pendingSync}
+                class:warn={store.cloud.pendingSync || store.cloud.saving || store.cloud.syncing}
+                class:err={Boolean(store.cloud.lastError) && !store.cloud.pendingSync}
+              ></span>
+              <span>
+                {#if store.cloud.saving || store.cloud.syncing}
+                  กำลังซิงค์...
+                {:else if store.cloud.pendingSync}
+                  รอซิงค์
+                {:else if store.cloud.lastError}
+                  ลองซิงค์ใหม่
+                {:else if store.cloud.connected}
+                  ซิงค์สด
+                {:else}
+                  กำลังเชื่อม
+                {/if}
+              </span>
             </button>
           {:else}
-            <span class="sync-pill">💾 โหมด Local</span>
+            <span class="sync-pill">
+              <span class="status-dot"></span>
+              <span>Local</span>
+            </span>
           {/if}
 
           {#if !store.canEditActiveBoard}
-            <span class="viewer-pill">👁️ ดูอย่างเดียว</span>
+            <span class="viewer-pill">
+              <Icon name="lock" size={12} />
+              <span>ดูอย่างเดียว</span>
+            </span>
           {/if}
         </div>
         <p class="board-subtitle">
-          {store.activeBoard.subtitle || `รหัสเชิญทีม: ${store.activeBoard.inviteCode || '—'}`}
+          {store.activeBoard.subtitle || `รหัสห้องเรียน ${store.activeBoard.inviteCode || '—'}`}
         </p>
       </div>
     </div>
 
     <div class="topbar-center">
-      <div class="progress-widget">
-        <div class="progress-meta">
-          <span class="progress-label">
-            {activeMemberMeta ? `${activeMemberMeta.avatarEmoji || ''} ${activeMemberMeta.displayName}` : 'ความคืบหน้า'}
-          </span>
-          <strong class="progress-value">
-            เสร็จแล้ว {store.progress.done}/{store.progress.total} ({store.progress.pct}%)
-          </strong>
+      {#if store.workspace.projectorMode && store.activeBoard.inviteCode}
+        <button
+          type="button"
+          class="room-code-pill"
+          title="คลิกเพื่อฉายรหัสเข้าห้องเต็มจอ"
+          onclick={() => (store.ui.codeOverlayOpen = true)}
+        >
+          <Icon name="key" size={14} />
+          <span>รหัสเข้าห้อง</span>
+          <strong>{store.activeBoard.inviteCode}</strong>
+          <Icon name="maximize" size={13} />
+        </button>
+      {:else}
+        <div class="progress-widget" aria-label="ความคืบหน้าของบอร์ด">
+          <div class="progress-meta">
+            <span class="progress-label">
+              {activeMemberMeta ? activeMemberMeta.displayName : 'ความคืบหน้า'}
+            </span>
+            <strong class="progress-value">
+              {store.progress.done}/{store.progress.total} ({store.progress.pct}%)
+            </strong>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" style="width: {store.progress.pct}%"></div>
+          </div>
         </div>
-        <div class="progress-track">
-          <div class="progress-fill" style="width: {store.progress.pct}%"></div>
-        </div>
-      </div>
+      {/if}
     </div>
 
     <div class="topbar-right">
-      <button type="button" class="btn btn-glass" onclick={() => (store.ui.themeStudioOpen = true)}>🎨 ธีม</button>
-      <button type="button" class="btn btn-glass" onclick={() => (store.ui.membersModalOpen = true)}>👥 แชร์</button>
+      <button
+        type="button"
+        class="btn btn-glass"
+        class:active={store.workspace.projectorMode}
+        title="โหมดฉายจอห้องเรียน ขยายตัวอักษรให้อ่านชัดทั้งห้อง (คีย์ลัด P)"
+        onclick={() => store.toggleProjectorMode()}
+      >
+        <Icon name="presentation" size={15} />
+        <span class="btn-label-desktop">{store.workspace.projectorMode ? 'ออกจากฉายจอ' : 'ฉายจอ'}</span>
+      </button>
+
+      <button
+        type="button"
+        class="btn btn-glass"
+        title="รหัสเข้าห้องและจัดการสมาชิก"
+        onclick={() => (store.ui.membersModalOpen = true)}
+      >
+        <Icon name="users" size={15} />
+        <span class="btn-label-desktop">ห้องเรียน</span>
+        <span class="btn-badge-count">{store.activeBoardMembers.length}</span>
+      </button>
+
+      <button
+        type="button"
+        class="btn btn-glass btn-icon-sq"
+        title="Theme Studio"
+        aria-label="เปิด Theme Studio"
+        onclick={() => (store.ui.themeStudioOpen = true)}
+      >
+        <Icon name="palette" size={16} />
+      </button>
 
       {#if store.canEditActiveBoard}
         <button
           type="button"
           class="btn btn-primary"
+          title="แปะโน้ตใหม่ (คีย์ลัด N)"
           onclick={() => (store.ui.cardModal = { open: true, cardId: null, mode: 'create', defaultColId: null })}
         >
-          <span>＋</span> แปะ Post-it
+          <Icon name="plus" size={15} strokeWidth={2.2} />
+          <span>แปะโน้ต</span>
         </button>
       {/if}
 
@@ -178,23 +232,32 @@
         <button
           type="button"
           class="btn btn-glass btn-icon-sq"
-          title="จัดการบอร์ด"
-          aria-label="จัดการบอร์ด"
+          title="ตัวเลือกเพิ่มเติม"
+          aria-label="ตัวเลือกเพิ่มเติม"
+          aria-expanded={menuOpen}
           onclick={(e) => { e.stopPropagation(); menuOpen = !menuOpen; }}
         >
-          ⚙️
+          <Icon name="moreHorizontal" size={17} />
         </button>
 
         {#if menuOpen}
-          <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-          <div class="dropdown-menu liquid-glass-strong" onclick={(e) => e.stopPropagation()}>
+          <div class="dropdown-menu liquid-glass-strong" role="menu" tabindex="-1" onkeydown={(e) => { if (e.key === 'Escape') menuOpen = false; }} onclick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              class="dropdown-item"
+              onclick={() => { menuOpen = false; store.ui.codeOverlayOpen = true; }}
+            >
+              <Icon name="maximize" size={15} />
+              <span>ฉายรหัสเข้าห้องเต็มจอ</span>
+            </button>
             {#if store.canEditActiveBoard}
               <button
                 type="button"
                 class="dropdown-item"
                 onclick={() => { menuOpen = false; store.ui.boardModal = { open: true, editBoardId: store.activeBoard?.id }; }}
               >
-                ✎ ตั้งค่าบอร์ดนี้ (ชื่อ/ไอคอน/ธีม)
+                <Icon name="settings" size={15} />
+                <span>ตั้งค่าบอร์ดนี้</span>
               </button>
             {/if}
             <button
@@ -202,30 +265,27 @@
               class="dropdown-item"
               onclick={() => { menuOpen = false; store.ui.activityModalOpen = true; }}
             >
-              📜 ประวัติการอัปเดตบอร์ด
+              <Icon name="history" size={15} />
+              <span>ประวัติการอัปเดตบอร์ด</span>
             </button>
             <div class="dropdown-divider"></div>
-            <button type="button" class="dropdown-item" onclick={exportJson}>💾 ส่งออกบอร์ดเป็น JSON</button>
+            <button type="button" class="dropdown-item" onclick={exportJson}>
+              <Icon name="download" size={15} />
+              <span>ส่งออกบอร์ดเป็น JSON</span>
+            </button>
             {#if store.canEditActiveBoard}
               <button
                 type="button"
                 class="dropdown-item"
                 onclick={() => { menuOpen = false; fileInput.value = ''; fileInput.click(); }}
               >
-                📂 นำเข้าบอร์ดจาก JSON
+                <Icon name="upload" size={15} />
+                <span>นำเข้าบอร์ดจาก JSON</span>
               </button>
               <div class="dropdown-divider"></div>
-              <button
-                type="button"
-                class="dropdown-item danger"
-                onclick={() => {
-                  menuOpen = false;
-                  if (confirm('ลบ Post-it ทั้งหมดในบอร์ดนี้ใช่ไหม?')) {
-                    store.clearActiveBoardCards();
-                  }
-                }}
-              >
-                🗑️ ล้าง Post-it ทั้งหมดในบอร์ดนี้
+              <button type="button" class="dropdown-item danger" onclick={onClearAllCards}>
+                <Icon name="trash" size={15} />
+                <span>ล้างโน้ตทั้งหมดในบอร์ดนี้</span>
               </button>
             {/if}
           </div>
@@ -235,100 +295,92 @@
     </div>
   </header>
 
-  <!-- Dynamic Member Filter Capsule Bar -->
-  {#if store.activeBoard.useMemberTabs && store.activeBoardMembers.length > 0}
-    <nav class="board-switcher-bar liquid-glass" aria-label="กรองตามสมาชิกในบอร์ด">
-      <div class="board-tabs" role="tablist">
-        <button
-          type="button"
-          class="board-tab"
-          class:active={store.workspace.activeMemberTab === 'all'}
-          style="--tab-accent: var(--accent-primary)"
-          onclick={() => { store.workspace.activeMemberTab = 'all'; }}
-        >
-          <span>🌐</span>
-          <span>ทั้งหมด</span>
-          <span class="board-tab-count">{store.getMemberTabCount('all')}</span>
-        </button>
-
-        {#each store.activeBoardMembers as m (m.userId)}
+  <!-- Tier 2: Compact Unified Workspace Utility Rail -->
+  <section class="workspace-rail liquid-glass" aria-label="กรองสมาชิก ค้นหา และมุมมองบอร์ด">
+    <div class="rail-left">
+      {#if store.activeBoard.useMemberTabs && store.activeBoardMembers.length > 0}
+        <div class="board-tabs" role="tablist" aria-label="กรองตามผู้รับผิดชอบ">
           <button
             type="button"
+            role="tab"
+            aria-selected={store.workspace.activeMemberTab === 'all'}
             class="board-tab"
-            class:active={store.workspace.activeMemberTab === m.userId}
-            style="--tab-accent: {m.avatarColor || 'var(--accent-primary)'}"
-            onclick={() => { store.workspace.activeMemberTab = m.userId; }}
+            class:active={store.workspace.activeMemberTab === 'all'}
+            style="--tab-accent: var(--accent-primary)"
+            onclick={() => { store.workspace.activeMemberTab = 'all'; }}
           >
-            <span>{m.avatarEmoji || '✨'}</span>
-            <span>{m.displayName}</span>
-            <span class="board-tab-count">{store.getMemberTabCount(m.userId)}</span>
+            <span>ทั้งหมด</span>
+            <span class="board-tab-count">{store.getMemberTabCount('all')}</span>
           </button>
-        {/each}
 
-        {#if store.getMemberTabCount('unassigned') > 0}
-          <button
-            type="button"
-            class="board-tab"
-            class:active={store.workspace.activeMemberTab === 'unassigned'}
-            style="--tab-accent: #64748b"
-            onclick={() => { store.workspace.activeMemberTab = 'unassigned'; }}
-          >
-            <span>❔</span>
-            <span>ยังไม่ระบุคน</span>
-            <span class="board-tab-count">{store.getMemberTabCount('unassigned')}</span>
-          </button>
-        {/if}
-      </div>
-
-      {#if activeMemberMeta?.roleTag}
-        <div class="board-role-banner" style="--banner-accent: {activeMemberMeta.avatarColor || 'var(--accent-primary)'}">
-          {activeMemberMeta.avatarEmoji} {activeMemberMeta.displayName} · {activeMemberMeta.roleTag}
-        </div>
-      {/if}
-    </nav>
-  {/if}
-
-  <!-- Filter & Search Pill Bar -->
-  <section class="filterbar liquid-glass" aria-label="ค้นหาและกรอง Post-it">
-    <div class="search-box">
-      <span class="search-icon" aria-hidden="true">🔍</span>
-      <input
-        type="search"
-        bind:value={store.filters.query}
-        placeholder="ค้นหาชื่องาน, แท็ก, อ้างอิง, ผู้รับผิดชอบ..."
-        autocomplete="off"
-      />
-    </div>
-
-    {#if store.boardCategories.length > 0}
-      <div class="filter-group">
-        <span class="filter-label">แท็ก:</span>
-        <div class="chip-list">
-          <button
-            type="button"
-            class="filter-chip"
-            class:active={store.filters.category === 'all'}
-            onclick={() => (store.filters.category = 'all')}
-          >
-            ทั้งหมด
-          </button>
-          {#each store.boardCategories as cat}
+          {#each store.activeBoardMembers as m (m.userId)}
+            {@const memberIsInst = m.role === 'owner' || isInstructorRole(m.roleTag)}
             <button
               type="button"
-              class="filter-chip"
-              class:active={store.filters.category === cat}
-              onclick={() => (store.filters.category = cat)}
+              role="tab"
+              aria-selected={store.workspace.activeMemberTab === m.userId}
+              class="board-tab"
+              class:active={store.workspace.activeMemberTab === m.userId}
+              style="--tab-accent: {m.avatarColor || 'var(--accent-primary)'}"
+              title="{m.displayName}{m.roleTag ? ` · ${m.roleTag}` : ''}"
+              onclick={() => { store.workspace.activeMemberTab = m.userId; }}
             >
-              {cat}
+              {#if memberIsInst}
+                <Icon name="graduationCap" size={13} />
+              {:else}
+                <span class="tab-avatar-dot" aria-hidden="true"></span>
+              {/if}
+              <span>{m.displayName}</span>
+              <span class="board-tab-count">{store.getMemberTabCount(m.userId)}</span>
             </button>
           {/each}
-        </div>
-      </div>
-    {/if}
 
-    <div class="filter-group">
-      <span class="filter-label">สีโน้ต:</span>
-      <div class="color-dot-list">
+          {#if store.getMemberTabCount('unassigned') > 0}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={store.workspace.activeMemberTab === 'unassigned'}
+              class="board-tab"
+              class:active={store.workspace.activeMemberTab === 'unassigned'}
+              style="--tab-accent: #475569"
+              onclick={() => { store.workspace.activeMemberTab = 'unassigned'; }}
+            >
+              <span>ยังไม่ระบุ</span>
+              <span class="board-tab-count">{store.getMemberTabCount('unassigned')}</span>
+            </button>
+          {/if}
+        </div>
+      {/if}
+    </div>
+
+    <div class="rail-right">
+      <div class="search-box">
+        <span class="search-icon" aria-hidden="true">
+          <Icon name="search" size={14} />
+        </span>
+        <input
+          id="boardSearchInput"
+          type="search"
+          bind:value={store.filters.query}
+          placeholder="ค้นหาโน้ต, แท็ก, ชื่อ... (/)"
+          autocomplete="off"
+        />
+      </div>
+
+      {#if store.boardCategories.length > 0}
+        <select
+          class="filter-select"
+          aria-label="กรองตามหมวดหมู่"
+          bind:value={store.filters.category}
+        >
+          <option value="all">ทุกหมวดหมู่</option>
+          {#each store.boardCategories as cat}
+            <option value={cat}>{cat}</option>
+          {/each}
+        </select>
+      {/if}
+
+      <div class="color-dot-list" role="group" aria-label="กรองตามสีโน้ต">
         {#each NOTE_COLORS as c}
           <button
             type="button"
@@ -340,25 +392,30 @@
           ></button>
         {/each}
       </div>
-    </div>
 
-    <button
-      type="button"
-      class="btn btn-glass btn-compact"
-      class:active={store.workspace.compactMode}
-      onclick={() => { store.workspace.compactMode = !store.workspace.compactMode; store.savePrefs(); }}
-    >
-      {store.workspace.compactMode ? '📌 แบบเต็ม' : '📋 แบบย่อ'}
-    </button>
+      <span class="rail-divider" aria-hidden="true"></span>
 
-    {#if store.hasActiveFilters}
       <button
         type="button"
-        class="btn btn-subtle"
-        onclick={() => { store.filters.query = ''; store.filters.category = 'all'; store.filters.color = 'all'; }}
+        class="btn btn-glass btn-compact"
+        class:active={store.workspace.compactMode}
+        title={store.workspace.compactMode ? 'สลับเป็นมุมมองเต็ม' : 'สลับเป็นมุมมองย่อ'}
+        onclick={() => { store.workspace.compactMode = !store.workspace.compactMode; store.savePrefs(); }}
       >
-        ล้างตัวกรอง ✕
+        <Icon name={store.workspace.compactMode ? 'layoutFull' : 'layoutCompact'} size={14} />
+        <span>{store.workspace.compactMode ? 'แบบเต็ม' : 'แบบย่อ'}</span>
       </button>
-    {/if}
+
+      {#if store.hasActiveFilters}
+        <button
+          type="button"
+          class="btn btn-subtle"
+          onclick={() => { store.filters.query = ''; store.filters.category = 'all'; store.filters.color = 'all'; }}
+        >
+          <Icon name="x" size={13} />
+          <span>ล้างตัวกรอง</span>
+        </button>
+      {/if}
+    </div>
   </section>
 {/if}

@@ -1,117 +1,135 @@
 // ============================================================================
 // Apple Liquid Glass Theme Presets & Live Theme Engine
 // Two-layer discipline:
-//   • Content Layer: Rich ambient backdrop + crisp opaque Post-it paper notes
+//   • Content Layer: Calm atmospheric studio canvas + crisp opaque Post-it paper
 //   • Functional Layer: Floating Liquid Glass (blur + saturate + specular rim)
 // ============================================================================
 
 export const BUILTIN_THEMES = [
   {
     id: 'liquid-aurora',
-    name: 'Liquid Aurora',
-    emoji: '💧',
+    name: 'Liquid Daylight',
+    subtitle: 'สว่างใส เหมาะกับห้องเรียน & จอโปรเจกเตอร์',
     builtin: true,
     config: {
-      bg1: '#dce8ff',
-      bg2: '#f3e4ff',
-      orb1: '#60a5fa',
-      orb2: '#f472b6',
-      orb3: '#34d399',
-      pattern: 'none',
+      bg1: '#e6eef9',
+      bg2: '#eff2f8',
+      orb1: '#7eb6ff',
+      orb2: '#c4b5fd',
+      orb3: '#99f6e4',
+      pattern: 'dots',
       columnBg: '#ffffff',
-      columnAlpha: 0.54,
-      accent: '#007aff',
+      columnAlpha: 0.62,
+      accent: '#0066cc',
+      tone: 'light'
+    }
+  },
+  {
+    id: 'classroom-paper',
+    name: 'Lecture Hall Paper',
+    subtitle: 'โทนกระดาษอุ่น สบายตา อ่านง่ายทั้งคาบ',
+    builtin: true,
+    config: {
+      bg1: '#f2eee7',
+      bg2: '#e9e2d6',
+      orb1: '#fcd34d',
+      orb2: '#93c5fd',
+      orb3: '#fda4af',
+      pattern: 'grid',
+      columnBg: '#ffffff',
+      columnAlpha: 0.68,
+      accent: '#1d4ed8',
       tone: 'light'
     }
   },
   {
     id: 'midnight-glass',
-    name: 'Tahoe Midnight',
-    emoji: '🌌',
+    name: 'Lecture Slate',
+    subtitle: 'โทนมืดลดแสงสะท้อน เหมาะกับห้องเรียนปิดไฟ',
     builtin: true,
     config: {
-      bg1: '#0b1020',
-      bg2: '#1a1438',
+      bg1: '#0e131f',
+      bg2: '#161d31',
       orb1: '#3b82f6',
-      orb2: '#a855f7',
-      orb3: '#06b6d4',
+      orb2: '#6366f1',
+      orb3: '#0ea5e9',
       pattern: 'dots',
-      columnBg: '#161b2e',
-      columnAlpha: 0.56,
+      columnBg: '#171f33',
+      columnAlpha: 0.66,
       accent: '#38bdf8',
       tone: 'dark'
     }
   },
   {
-    id: 'studio',
-    name: 'Warm Studio Paper',
-    emoji: '📄',
+    id: 'matcha',
+    name: 'Botanical Glass',
+    subtitle: 'เขียวอ่อนสงบ โฟกัสได้ดีไม่ล้าตา',
     builtin: true,
     config: {
-      bg1: '#f3ede3',
-      bg2: '#e9dfd0',
-      orb1: '#fbbf24',
-      orb2: '#fb7185',
-      orb3: '#60a5fa',
-      pattern: 'dots',
+      bg1: '#e7f2ec',
+      bg2: '#daeae2',
+      orb1: '#6ee7b7',
+      orb2: '#7dd3fc',
+      orb3: '#bef264',
+      pattern: 'lines',
       columnBg: '#ffffff',
-      columnAlpha: 0.62,
-      accent: '#007aff',
+      columnAlpha: 0.64,
+      accent: '#047857',
+      tone: 'light'
+    }
+  },
+  {
+    id: 'studio',
+    name: 'Warm Atelier',
+    subtitle: 'สตูดิโอครีมละมุน พร้อมแสงสะท้อนนุ่มนวล',
+    builtin: true,
+    config: {
+      bg1: '#f5efe6',
+      bg2: '#ece2d4',
+      orb1: '#fdba74',
+      orb2: '#f9a8d4',
+      orb3: '#93c5fd',
+      pattern: 'none',
+      columnBg: '#ffffff',
+      columnAlpha: 0.66,
+      accent: '#0066cc',
+      tone: 'light'
+    }
+  },
+  {
+    id: 'sakura',
+    name: 'Rose Quartz',
+    subtitle: 'กระจกใสโทนชมพูอ่อนละมุน',
+    builtin: true,
+    config: {
+      bg1: '#f9edf3',
+      bg2: '#efe0ec',
+      orb1: '#f9a8d4',
+      orb2: '#c4b5fd',
+      orb3: '#fed7aa',
+      pattern: 'none',
+      columnBg: '#ffffff',
+      columnAlpha: 0.64,
+      accent: '#be185d',
       tone: 'light'
     }
   },
   {
     id: 'cork',
-    name: 'Studio Corkboard',
-    emoji: '🪵',
+    name: 'Chalk & Timber',
+    subtitle: 'กระดานไม้ก๊อกคลาสสิกคู่แถบกระจกเข้ม',
     builtin: true,
     config: {
-      bg1: '#c6996a',
-      bg2: '#ae7d4c',
+      bg1: '#b88f64',
+      bg2: '#9f764b',
       orb1: '#f59e0b',
       orb2: '#fde68a',
-      orb3: '#92400e',
+      orb3: '#78350f',
       pattern: 'cork',
-      columnBg: '#2b1c0e',
-      columnAlpha: 0.34,
+      columnBg: '#23170d',
+      columnAlpha: 0.42,
       accent: '#f59e0b',
       tone: 'dark'
-    }
-  },
-  {
-    id: 'sakura',
-    name: 'Sakura Glass',
-    emoji: '🌸',
-    builtin: true,
-    config: {
-      bg1: '#fdeef4',
-      bg2: '#f4d9ea',
-      orb1: '#f472b6',
-      orb2: '#c084fc',
-      orb3: '#fda4af',
-      pattern: 'none',
-      columnBg: '#ffffff',
-      columnAlpha: 0.58,
-      accent: '#ec4899',
-      tone: 'light'
-    }
-  },
-  {
-    id: 'matcha',
-    name: 'Matcha Mist',
-    emoji: '🍵',
-    builtin: true,
-    config: {
-      bg1: '#e6f3ec',
-      bg2: '#d3eadf',
-      orb1: '#34d399',
-      orb2: '#38bdf8',
-      orb3: '#a3e635',
-      pattern: 'lines',
-      columnBg: '#ffffff',
-      columnAlpha: 0.58,
-      accent: '#059669',
-      tone: 'light'
     }
   }
 ];
@@ -134,32 +152,32 @@ export function rgba(hex, alpha) {
 
 function buildPatternLayers(pattern, tone, bg1, bg2) {
   const isDark = tone === 'dark';
-  const grad = `linear-gradient(135deg, ${bg1} 0%, ${bg2 || bg1} 100%)`;
+  const grad = `linear-gradient(145deg, ${bg1} 0%, ${bg2 || bg1} 100%)`;
 
   if (pattern === 'dots') {
-    const dot = isDark ? 'rgba(255,255,255,0.09)' : 'rgba(60,55,70,0.13)';
+    const dot = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(24,32,52,0.10)';
     return {
-      image: `radial-gradient(${dot} 1.2px, transparent 1.2px), ${grad}`,
-      size: '22px 22px, 100% 100%'
+      image: `radial-gradient(${dot} 1.15px, transparent 1.15px), ${grad}`,
+      size: '24px 24px, 100% 100%'
     };
   }
   if (pattern === 'grid') {
-    const line = isDark ? 'rgba(255,255,255,0.07)' : 'rgba(50,55,70,0.08)';
+    const line = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(24,32,52,0.065)';
     return {
       image: `linear-gradient(${line} 1px, transparent 1px), linear-gradient(90deg, ${line} 1px, transparent 1px), ${grad}`,
-      size: '28px 28px, 28px 28px, 100% 100%'
+      size: '30px 30px, 30px 30px, 100% 100%'
     };
   }
   if (pattern === 'lines') {
-    const line = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(40,65,55,0.08)';
+    const line = isDark ? 'rgba(255,255,255,0.055)' : 'rgba(24,52,40,0.065)';
     return {
       image: `linear-gradient(${line} 1px, transparent 1px), ${grad}`,
-      size: '100% 26px, 100% 100%'
+      size: '100% 28px, 100% 100%'
     };
   }
   if (pattern === 'cork') {
     return {
-      image: `radial-gradient(rgba(90, 52, 18, 0.22) 1.2px, transparent 1.2px), radial-gradient(rgba(255, 232, 198, 0.22) 1px, transparent 1px), ${grad}`,
+      image: `radial-gradient(rgba(74, 42, 14, 0.20) 1.15px, transparent 1.15px), radial-gradient(rgba(255, 236, 208, 0.18) 1px, transparent 1px), ${grad}`,
       size: '16px 16px, 27px 27px, 100% 100%'
     };
   }
@@ -170,11 +188,11 @@ export function applyThemeConfig(config, themeId = 'liquid-aurora') {
   const cfg = config || BUILTIN_THEMES[0].config;
   const root = document.documentElement;
   const isDark = cfg.tone === 'dark';
-  const bg1 = cfg.bg1 || '#dce8ff';
+  const bg1 = cfg.bg1 || '#e6eef9';
   const bg2 = cfg.bg2 || bg1;
-  const colBg = cfg.columnBg || (isDark ? '#161b2e' : '#ffffff');
-  const colAlpha = typeof cfg.columnAlpha === 'number' ? cfg.columnAlpha : 0.56;
-  const accent = cfg.accent || '#007aff';
+  const colBg = cfg.columnBg || (isDark ? '#171f33' : '#ffffff');
+  const colAlpha = typeof cfg.columnAlpha === 'number' ? cfg.columnAlpha : 0.62;
+  const accent = cfg.accent || '#0066cc';
   const pat = buildPatternLayers(cfg.pattern || 'none', cfg.tone || 'light', bg1, bg2);
 
   document.body.setAttribute('data-theme', themeId);
@@ -188,42 +206,44 @@ export function applyThemeConfig(config, themeId = 'liquid-aurora') {
   root.style.setProperty('--orb-3', cfg.orb3 || bg1);
 
   root.style.setProperty('--surface-column', rgba(colBg, colAlpha));
-  root.style.setProperty('--surface-column-hover', rgba(colBg, Math.min(0.92, colAlpha + 0.16)));
+  root.style.setProperty('--surface-column-hover', rgba(colBg, Math.min(0.94, colAlpha + 0.16)));
 
   if (isDark) {
-    root.style.setProperty('--glass-bg', 'rgba(22, 27, 44, 0.58)');
-    root.style.setProperty('--glass-bg-strong', 'rgba(22, 27, 44, 0.78)');
-    root.style.setProperty('--glass-border', 'rgba(255, 255, 255, 0.18)');
-    root.style.setProperty('--glass-rim', 'rgba(255, 255, 255, 0.28)');
-    root.style.setProperty('--glass-shadow', '0 14px 40px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.26)');
-    root.style.setProperty('--surface-elevated', 'rgba(22, 27, 44, 0.88)');
-    root.style.setProperty('--border-soft', 'rgba(255, 255, 255, 0.13)');
+    root.style.setProperty('--glass-bg', 'rgba(20, 26, 42, 0.66)');
+    root.style.setProperty('--glass-bg-strong', 'rgba(20, 26, 42, 0.84)');
+    root.style.setProperty('--glass-border', 'rgba(255, 255, 255, 0.16)');
+    root.style.setProperty('--glass-rim', 'rgba(255, 255, 255, 0.24)');
+    root.style.setProperty('--glass-shadow', '0 14px 38px rgba(0, 0, 0, 0.44), 0 2px 6px rgba(0, 0, 0, 0.28)');
+    root.style.setProperty('--surface-elevated', 'rgba(24, 31, 49, 0.94)');
+    root.style.setProperty('--surface-subtle', 'rgba(255, 255, 255, 0.08)');
+    root.style.setProperty('--border-soft', 'rgba(255, 255, 255, 0.12)');
     root.style.setProperty('--border-strong', 'rgba(255, 255, 255, 0.24)');
-    root.style.setProperty('--text-main', '#f5f7ff');
-    root.style.setProperty('--text-muted', 'rgba(235, 240, 255, 0.72)');
-    root.style.setProperty('--text-subtle', 'rgba(220, 228, 255, 0.52)');
-    root.style.setProperty('--note-shadow', '0 10px 24px rgba(0, 0, 0, 0.36), 0 2px 5px rgba(0, 0, 0, 0.22)');
-    root.style.setProperty('--note-shadow-hover', '0 18px 34px rgba(0, 0, 0, 0.50), 0 6px 12px rgba(0, 0, 0, 0.28)');
+    root.style.setProperty('--text-main', '#f4f7fd');
+    root.style.setProperty('--text-muted', 'rgba(232, 239, 252, 0.78)');
+    root.style.setProperty('--text-subtle', 'rgba(216, 226, 245, 0.62)');
+    root.style.setProperty('--note-shadow', '0 8px 22px rgba(0, 0, 0, 0.34), 0 1px 3px rgba(0, 0, 0, 0.24)');
+    root.style.setProperty('--note-shadow-hover', '0 16px 32px rgba(0, 0, 0, 0.48), 0 4px 10px rgba(0, 0, 0, 0.30)');
   } else {
-    root.style.setProperty('--glass-bg', 'rgba(255, 255, 255, 0.54)');
-    root.style.setProperty('--glass-bg-strong', 'rgba(255, 255, 255, 0.76)');
-    root.style.setProperty('--glass-border', 'rgba(255, 255, 255, 0.68)');
-    root.style.setProperty('--glass-rim', 'rgba(255, 255, 255, 0.92)');
-    root.style.setProperty('--glass-shadow', '0 12px 36px rgba(31, 41, 68, 0.11), 0 2px 6px rgba(31, 41, 68, 0.06)');
-    root.style.setProperty('--surface-elevated', 'rgba(255, 255, 255, 0.86)');
-    root.style.setProperty('--border-soft', 'rgba(30, 36, 54, 0.10)');
-    root.style.setProperty('--border-strong', 'rgba(30, 36, 54, 0.20)');
-    root.style.setProperty('--text-main', '#161925');
-    root.style.setProperty('--text-muted', 'rgba(22, 25, 37, 0.66)');
-    root.style.setProperty('--text-subtle', 'rgba(22, 25, 37, 0.46)');
-    root.style.setProperty('--note-shadow', '0 6px 16px rgba(31, 41, 68, 0.10), 0 1px 3px rgba(31, 41, 68, 0.06)');
-    root.style.setProperty('--note-shadow-hover', '0 16px 28px rgba(31, 41, 68, 0.16), 0 4px 10px rgba(31, 41, 68, 0.08)');
+    root.style.setProperty('--glass-bg', 'rgba(255, 255, 255, 0.56)');
+    root.style.setProperty('--glass-bg-strong', 'rgba(255, 255, 255, 0.74)');
+    root.style.setProperty('--glass-border', 'rgba(255, 255, 255, 0.78)');
+    root.style.setProperty('--glass-rim', 'rgba(255, 255, 255, 0.96)');
+    root.style.setProperty('--glass-shadow', '0 12px 34px rgba(18, 28, 48, 0.09), 0 2px 6px rgba(18, 28, 48, 0.05)');
+    root.style.setProperty('--surface-elevated', 'rgba(255, 255, 255, 0.95)');
+    root.style.setProperty('--surface-subtle', 'rgba(18, 28, 48, 0.055)');
+    root.style.setProperty('--border-soft', 'rgba(18, 28, 48, 0.09)');
+    root.style.setProperty('--border-strong', 'rgba(18, 28, 48, 0.19)');
+    root.style.setProperty('--text-main', '#141824');
+    root.style.setProperty('--text-muted', 'rgba(20, 24, 36, 0.74)');
+    root.style.setProperty('--text-subtle', 'rgba(20, 24, 36, 0.58)');
+    root.style.setProperty('--note-shadow', '0 4px 14px rgba(18, 28, 48, 0.08), 0 1px 2px rgba(18, 28, 48, 0.05)');
+    root.style.setProperty('--note-shadow-hover', '0 14px 26px rgba(18, 28, 48, 0.14), 0 3px 8px rgba(18, 28, 48, 0.07)');
   }
 
   root.style.setProperty('--accent-primary', accent);
-  root.style.setProperty('--accent-glow', rgba(accent, 0.32));
+  root.style.setProperty('--accent-soft', rgba(accent, isDark ? 0.22 : 0.12));
+  root.style.setProperty('--accent-glow', rgba(accent, 0.28));
 
-  // Keep iOS/Android PWA status bar color seamlessly matched to active theme
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) metaTheme.setAttribute('content', bg1);
 }

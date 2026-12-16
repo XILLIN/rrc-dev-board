@@ -6,8 +6,10 @@
     uid,
     todayIso,
     formatDateShort,
-    isDueSoonOrOverdue
+    isDueSoonOrOverdue,
+    isInstructorRole
   } from '../lib/store.svelte.js';
+  import Icon from './Icon.svelte';
 
   let view = $state('read'); // 'read' | 'edit' | 'create'
   let color = $state('yellow');
@@ -21,6 +23,7 @@
   let dueDate = $state('');
   let updatedAt = $state(todayIso());
   let description = $state('');
+  let feedback = $state('');
   let checklist = $state([]);
   let newCkText = $state('');
 
@@ -56,6 +59,7 @@
       dueDate = '';
       updatedAt = todayIso();
       description = '';
+      feedback = '';
       checklist = [];
       newCkText = '';
     }
@@ -73,6 +77,7 @@
     dueDate = c.dueDate || '';
     updatedAt = c.updatedAt || todayIso();
     description = c.description || '';
+    feedback = c.feedback || '';
     checklist = deepClone(c.checklist || []);
     newCkText = '';
   }
@@ -96,6 +101,20 @@
     newCkText = '';
   }
 
+  async function onDeleteCurrentCard() {
+    if (!card) return;
+    const ok = await store.requestConfirm({
+      title: `ลบโน้ต "${card.title}"?`,
+      message: 'โน้ตใบนี้จะถูกลบออกจากบอร์ดอย่างถาวร',
+      confirmLabel: 'ลบโน้ต',
+      danger: true
+    });
+    if (ok) {
+      store.deleteCard(card.id);
+      close();
+    }
+  }
+
   function onSubmit(e) {
     e.preventDefault();
     if (!title.trim() || !store.canEditActiveBoard) return;
@@ -104,6 +123,7 @@
       columnId,
       title: title.trim(),
       description: description.trim(),
+      feedback: feedback.trim(),
       color,
       category: category.trim(),
       reference: reference.trim(),
@@ -132,18 +152,15 @@
 </script>
 
 {#if store.ui.cardModal.open}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="modal-backdrop" onclick={(e) => { if (e.target === e.currentTarget) close(); }}>
-    <div class="postit-modal note-{color}" role="dialog" aria-modal="true" aria-label="รายละเอียด Post-it">
-      <div class="modal-tape" aria-hidden="true"></div>
-
+  <div class="modal-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) close(); }}>
+    <div class="postit-modal note-{color}" role="dialog" aria-modal="true" aria-label="รายละเอียดโน้ต">
       <div class="modal-header">
         <div class="modal-header-left">
-          <span class="modal-kicker">
-            {view === 'create' ? 'แปะ Post-it ใหม่' : view === 'read' ? 'รายละเอียดงาน' : 'แก้ไข Post-it'}
-          </span>
+          <h2 class="modal-heading">
+            {view === 'create' ? 'แปะโน้ตใหม่' : view === 'read' ? 'รายละเอียดโน้ต' : 'แก้ไขโน้ต'}
+          </h2>
           {#if store.canEditActiveBoard}
-            <div class="modal-color-picker">
+            <div class="modal-color-picker" role="group" aria-label="เลือกสีกระดาษโน้ต">
               {#each NOTE_COLORS as c}
                 <button
                   type="button"
@@ -171,7 +188,8 @@
                 else view = 'read';
               }}
             >
-              {view === 'read' ? '✏️ แก้ไข' : '📖 ดูแบบอ่าน'}
+              <Icon name={view === 'read' ? 'edit' : 'bookOpen'} size={14} />
+              <span>{view === 'read' ? 'แก้ไข' : 'มุมมองอ่าน'}</span>
             </button>
           {/if}
           {#if store.canEditActiveBoard}
@@ -179,14 +197,14 @@
               type="button"
               class="icon-btn"
               class:active={pinned}
-              title="ปักหมุดไว้บนสุด"
-              aria-label="ปักหมุดไว้บนสุด"
+              title={pinned ? 'ถอนหมุด' : 'ปักหมุดไว้บนสุด'}
+              aria-label={pinned ? 'ถอนหมุด' : 'ปักหมุดไว้บนสุด'}
               onclick={() => {
                 pinned = !pinned;
                 if (view === 'read' && card) store.togglePin(card.id);
               }}
             >
-              📌
+              <Icon name="pin" size={15} />
             </button>
           {/if}
           {#if view !== 'create' && card && store.canEditActiveBoard}
@@ -197,10 +215,12 @@
               aria-label="ทำสำเนาโน้ตนี้"
               onclick={() => { store.duplicateCard(card.id); close(); }}
             >
-              📋
+              <Icon name="duplicate" size={15} />
             </button>
           {/if}
-          <button type="button" class="icon-btn" title="ปิด (Esc)" aria-label="ปิดหน้าต่าง" onclick={close}>✕</button>
+          <button type="button" class="icon-btn" title="ปิด (Esc)" aria-label="ปิดหน้าต่าง" onclick={close}>
+            <Icon name="x" size={16} />
+          </button>
         </div>
       </div>
 
@@ -208,48 +228,87 @@
         {@const cardAssignees = store.getCardAssignees(card)}
         {@const colObj = store.activeBoard?.columns.find((c) => c.id === card.columnId)}
         {@const dueState = card.columnId !== store.doneColumnId ? isDueSoonOrOverdue(card.dueDate) : null}
+        {@const votes = Array.isArray(card.votes) ? card.votes : []}
+        {@const hasVoted = store.currentUser ? votes.includes(store.currentUser.id) : false}
 
         <div class="detail-view">
           <div class="detail-meta-strip">
             {#each cardAssignees as uid (uid)}
               {@const member = store.resolveMember(uid)}
               {#if member}
-                <span class="assignee-pill" style="--member-color: {member.avatarColor || '#007aff'}">
-                  {member.avatarEmoji || '✨'} {member.displayName}
+                {@const memberIsInst = member.role === 'owner' || isInstructorRole(member.roleTag)}
+                <span
+                  class="assignee-pill"
+                  class:is-instructor={memberIsInst}
+                  style="--member-color: {member.avatarColor || '#0066cc'}"
+                >
+                  {#if memberIsInst}
+                    <Icon name="graduationCap" size={11} />
+                  {:else}
+                    <span class="assignee-dot" aria-hidden="true"></span>
+                  {/if}
+                  <span>{member.displayName}</span>
                 </span>
               {/if}
             {/each}
             {#if card.category}<span class="cat-badge">{card.category}</span>{/if}
-            {#if colObj}<span class="cat-badge">{colObj.emoji} {colObj.title}</span>{/if}
+            {#if colObj}<span class="cat-badge">{colObj.title}</span>{/if}
             {#if card.priority === 'high'}
-              <span class="priority-badge priority-high">🔥 ด่วนมาก</span>
+              <span class="priority-badge priority-high">
+                <Icon name="flame" size={11} />
+                <span>ด่วนมาก</span>
+              </span>
             {:else if card.priority === 'low'}
-              <span class="priority-badge priority-low">🌿 ไม่รีบ</span>
+              <span class="priority-badge priority-low">ไม่รีบ</span>
             {:else}
-              <span class="cat-badge">⚡ ปกติ</span>
+              <span class="cat-badge">ความสำคัญปกติ</span>
             {/if}
             {#if card.dueDate}
               <span class="due-badge {dueState ? `due-${dueState}` : ''}">
-                ⏰ ครบกำหนด {formatDateShort(card.dueDate)}
+                <Icon name="calendar" size={11} />
+                <span>ครบกำหนด {formatDateShort(card.dueDate)}</span>
               </span>
             {/if}
-            {#if card.updatedAt}<span class="cat-badge">📅 อัปเดต {formatDateShort(card.updatedAt)}</span>{/if}
+            {#if card.updatedAt}
+              <span class="cat-badge tabular-nums">อัปเดต {formatDateShort(card.updatedAt)}</span>
+            {/if}
           </div>
 
-          <h2 class="detail-title">{card.title}</h2>
+          <h3 class="detail-title">{card.title}</h3>
 
           {#if card.reference}
-            <div><span class="detail-resource-chip">🔗 {card.reference}</span></div>
+            <div>
+              <span class="detail-resource-chip">
+                <Icon name="paperclip" size={13} />
+                <span>{card.reference}</span>
+              </span>
+            </div>
           {/if}
 
           <div class="detail-block">
-            <div class="detail-block-label">📝 รายละเอียดงาน</div>
+            <div class="detail-block-label">
+              <Icon name="bookOpen" size={14} />
+              <span>รายละเอียดงาน / เนื้อหา</span>
+            </div>
             <div class="detail-description">{card.description || 'ยังไม่มีรายละเอียดเพิ่มเติม'}</div>
           </div>
 
+          {#if card.feedback}
+            <div class="detail-block instructor-feedback-block">
+              <div class="detail-block-label">
+                <Icon name="graduationCap" size={15} />
+                <span>ข้อเสนอแนะจากอาจารย์ / หมายเหตุตรวจงาน</span>
+              </div>
+              <div class="detail-description">{card.feedback}</div>
+            </div>
+          {/if}
+
           <div class="checklist-section">
             <div class="checklist-header">
-              <span>☑️ รายการย่อย / Checklist</span>
+              <span>
+                <Icon name="checkSquare" size={14} />
+                <span>รายการย่อย (Checklist)</span>
+              </span>
               <span>{readerDone} / {readerChecklist.length}</span>
             </div>
             <div class="checklist-progress-bar">
@@ -257,7 +316,7 @@
             </div>
             <ul class="checklist-items">
               {#if readerChecklist.length === 0}
-                <li style="font-size:0.8rem; opacity:0.6; padding:4px 2px;">ยังไม่มีรายการย่อย</li>
+                <li style="font-size:0.81rem; opacity:0.65; padding:4px 2px;">ยังไม่มีรายการย่อย</li>
               {:else}
                 {#each readerChecklist as item, idx (item.id || idx)}
                   <li class="checklist-item" class:done={item.done}>
@@ -284,17 +343,32 @@
                   onchange={(e) => store.moveCard(card.id, e.currentTarget.value, null)}
                 >
                   {#each store.activeBoard?.columns || [] as c}
-                    <option value={c.id}>{c.emoji} {c.title}</option>
+                    <option value={c.id}>{c.title}</option>
                   {/each}
                 </select>
               </div>
             {:else}
-              <span style="font-size:0.78rem; opacity:0.65;">👁️ โหมดดูอย่างเดียว</span>
+              <span class="viewer-pill">
+                <Icon name="lock" size={12} />
+                <span>โหมดดูอย่างเดียว</span>
+              </span>
             {/if}
+
             <div class="modal-footer-right">
+              <button
+                type="button"
+                class="vote-pill-btn"
+                class:voted={hasVoted}
+                disabled={!store.canEditActiveBoard}
+                onclick={() => store.toggleCardVote(card.id)}
+              >
+                <Icon name="thumbsUp" size={13} />
+                <span>เห็นด้วย ({votes.length})</span>
+              </button>
               {#if store.canEditActiveBoard}
                 <button type="button" class="btn btn-ink-outline" onclick={() => { loadFromCard(card); view = 'edit'; }}>
-                  ✏️ แก้ไขข้อมูล
+                  <Icon name="edit" size={14} />
+                  <span>{store.isCurrentUserInstructor ? 'แก้ไข / ให้ข้อเสนอแนะ' : 'แก้ไขข้อมูล'}</span>
                 </button>
               {/if}
               <button type="button" class="btn btn-ink-primary" onclick={close}>ปิดหน้าต่าง</button>
@@ -304,29 +378,33 @@
       {:else}
         <form class="modal-body" onsubmit={onSubmit}>
           <div class="form-field">
-            <label for="cardTitleInp">ชื่องาน / หัวข้อ</label>
+            <label for="cardTitleInp">หัวข้อ / ชื่องาน / ประเด็นคำถาม</label>
             <input
               id="cardTitleInp"
               type="text"
               class="note-title-input"
               bind:value={title}
-              placeholder="เช่น ออกแบบหน้า Landing, แก้บั๊กระบบ Login..."
+              placeholder="เช่น สรุปผล Lab 3, คำถามเรื่อง SQL Join, ไอเดียโปรเจกต์กลุ่ม 2..."
               required
             />
           </div>
 
           <div class="form-field">
-            <span class="field-label">ผู้รับผิดชอบ (เลือกจากสมาชิกในบอร์ดนี้)</span>
+            <span class="field-label">ผู้รับผิดชอบ / ผู้ส่งงาน</span>
             <div class="owner-checkbox-group">
               {#each store.activeBoardMembers as m (m.userId)}
                 {@const isChecked = assignees.includes(m.userId)}
+                {@const memberIsInst = m.role === 'owner' || isInstructorRole(m.roleTag)}
                 <label
                   class="owner-check-pill"
                   class:checked={isChecked}
-                  style="--member-color: {m.avatarColor || '#007aff'}"
+                  style="--member-color: {m.avatarColor || '#0066cc'}"
                 >
                   <input type="checkbox" checked={isChecked} onchange={() => toggleAssignee(m.userId)} />
-                  <span>{m.avatarEmoji || '✨'} {m.displayName}</span>
+                  {#if memberIsInst}
+                    <Icon name="graduationCap" size={13} />
+                  {/if}
+                  <span>{m.displayName}</span>
                 </label>
               {/each}
             </div>
@@ -337,18 +415,18 @@
               <label for="cardColSel">สถานะ (คอลัมน์)</label>
               <select id="cardColSel" bind:value={columnId}>
                 {#each store.activeBoard?.columns || [] as c}
-                  <option value={c.id}>{c.emoji} {c.title}</option>
+                  <option value={c.id}>{c.title}</option>
                 {/each}
               </select>
             </div>
             <div class="form-field">
-              <label for="cardCatInp">หมวดหมู่ / แท็ก</label>
+              <label for="cardCatInp">หมวดหมู่ / กลุ่ม / บทเรียน</label>
               <input
                 id="cardCatInp"
                 type="text"
                 list="catDatalist"
                 bind:value={category}
-                placeholder="เช่น Frontend, Backend, Design, Bug..."
+                placeholder="เช่น กลุ่ม 1, บทที่ 4, คำถาม, Frontend..."
               />
               <datalist id="catDatalist">
                 {#each store.boardCategories as c}
@@ -357,11 +435,11 @@
               </datalist>
             </div>
             <div class="form-field">
-              <label for="cardPriSel">ความสำคัญ</label>
+              <label for="cardPriSel">ระดับความสำคัญ</label>
               <select id="cardPriSel" bind:value={priority}>
-                <option value="high">🔥 ด่วนมาก</option>
-                <option value="normal">⚡ ปกติ</option>
-                <option value="low">🌿 ไม่รีบ</option>
+                <option value="high">ด่วนมาก</option>
+                <option value="normal">ปกติ</option>
+                <option value="low">ไม่รีบ</option>
               </select>
             </div>
             <div class="form-field">
@@ -371,28 +449,41 @@
           </div>
 
           <div class="form-field">
-            <label for="cardRefInp">🔗 ลิงก์อ้างอิง / ไฟล์ / Issue ID (ไม่บังคับ)</label>
+            <label for="cardRefInp">ลิงก์อ้างอิง / ไฟล์ส่งงาน / เอกสาร (ไม่บังคับ)</label>
             <input
               id="cardRefInp"
               type="text"
               bind:value={reference}
-              placeholder="เช่น Figma link, PR #42, โฟลเดอร์งาน..."
+              placeholder="เช่น ลิงก์ Google Docs, Figma, GitHub PR หรือชื่อสไลด์..."
             />
           </div>
 
           <div class="form-field">
-            <label for="cardDescInp">📝 รายละเอียดงานทั้งหมด</label>
+            <label for="cardDescInp">รายละเอียดทั้งหมด</label>
             <textarea
               id="cardDescInp"
-              rows="5"
+              rows="4"
               bind:value={description}
-              placeholder="จดรายละเอียด ขอบเขตงาน หรือหมายเหตุเพิ่มเติม..."
+              placeholder="เขียนคำอธิบาย ขอบเขตงาน หรือรายละเอียดเพิ่มเติม..."
+            ></textarea>
+          </div>
+
+          <div class="form-field">
+            <label for="cardFeedbackInp">ข้อเสนอแนะจากอาจารย์ / หมายเหตุตรวจงาน (ไม่บังคับ)</label>
+            <textarea
+              id="cardFeedbackInp"
+              rows="2"
+              bind:value={feedback}
+              placeholder="บันทึกคำแนะนำ ข้อสังเกต หรือผลการตรวจงานเพื่อให้นักศึกษาเห็นชัดเจนบนการ์ด..."
             ></textarea>
           </div>
 
           <div class="checklist-section">
             <div class="checklist-header">
-              <span>รายการย่อย (Checklist)</span>
+              <span>
+                <Icon name="checkSquare" size={14} />
+                <span>รายการย่อย (Checklist)</span>
+              </span>
               <span>{editDone} / {checklist.length}</span>
             </div>
             <div class="checklist-progress-bar">
@@ -409,7 +500,7 @@
                     aria-label="ลบรายการย่อย"
                     onclick={() => (checklist = checklist.filter((_, i) => i !== idx))}
                   >
-                    ✕
+                    <Icon name="x" size={14} />
                   </button>
                 </li>
               {/each}
@@ -427,17 +518,9 @@
 
           <div class="modal-footer">
             {#if card}
-              <button
-                type="button"
-                class="btn btn-danger-ghost"
-                onclick={() => {
-                  if (confirm('ต้องการลบ Post-it นี้ใช่ไหม?')) {
-                    store.deleteCard(card.id);
-                    close();
-                  }
-                }}
-              >
-                🗑️ ลบ Post-it
+              <button type="button" class="btn btn-danger-ghost" onclick={onDeleteCurrentCard}>
+                <Icon name="trash" size={14} />
+                <span>ลบโน้ต</span>
               </button>
             {:else}
               <span></span>
@@ -450,7 +533,10 @@
               >
                 ยกเลิก
               </button>
-              <button type="submit" class="btn btn-ink-primary">💾 บันทึกโน้ต</button>
+              <button type="submit" class="btn btn-ink-primary">
+                <Icon name="check" size={15} />
+                <span>บันทึกโน้ต</span>
+              </button>
             </div>
           </div>
         </form>

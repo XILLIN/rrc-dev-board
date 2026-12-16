@@ -1,15 +1,21 @@
 <script>
-  import { store, BOARD_TEMPLATES, AVATAR_PRESETS, formatRelativeTime } from '../lib/store.svelte.js';
+  import {
+    store,
+    BOARD_TEMPLATES,
+    AVATAR_PRESETS,
+    ROLE_PRESETS,
+    isInstructorRole,
+    getAvatarInitials,
+    formatRelativeTime
+  } from '../lib/store.svelte.js';
+  import Icon from './Icon.svelte';
 
   // Board Modal state
   let bTitle = $state('');
   let bSubtitle = $state('');
-  let bIcon = $state('🚀');
-  let bTemplate = $state('kanban');
+  let bTemplate = $state('classroom_brainstorm');
   let bThemeId = $state('liquid-aurora');
   let bUseMemberTabs = $state(true);
-
-  const emojiList = ['📌', '🚀', '💼', '🎨', '⚙️', '🧊', '🐛', '📅', '💡', '🏆'];
 
   const editingBoard = $derived(
     store.ui.boardModal.editBoardId
@@ -22,14 +28,12 @@
     if (editingBoard) {
       bTitle = editingBoard.title || '';
       bSubtitle = editingBoard.subtitle || '';
-      bIcon = editingBoard.icon || '📌';
       bThemeId = editingBoard.themeId || 'liquid-aurora';
       bUseMemberTabs = Boolean(editingBoard.useMemberTabs);
     } else {
       bTitle = '';
       bSubtitle = '';
-      bIcon = '🚀';
-      bTemplate = store.ui.boardModal.defaultTemplate || 'kanban';
+      bTemplate = store.ui.boardModal.defaultTemplate || 'classroom_brainstorm';
       bThemeId = 'liquid-aurora';
       bUseMemberTabs = true;
     }
@@ -42,7 +46,7 @@
       store.updateBoardMeta(editingBoard.id, {
         title: bTitle.trim(),
         subtitle: bSubtitle.trim(),
-        icon: bIcon,
+        icon: editingBoard.icon || '',
         themeId: bThemeId,
         useMemberTabs: bUseMemberTabs
       });
@@ -50,13 +54,27 @@
       await store.createBoard({
         title: bTitle.trim(),
         subtitle: bSubtitle.trim(),
-        icon: bIcon,
+        icon: '',
         templateKey: bTemplate,
         themeId: bThemeId,
         useMemberTabs: bUseMemberTabs
       });
     }
     store.ui.boardModal = { open: false, editBoardId: null };
+  }
+
+  async function onDeleteBoard() {
+    if (!editingBoard) return;
+    const ok = await store.requestConfirm({
+      title: `ลบบอร์ด "${editingBoard.title}" ถาวร?`,
+      message: 'ข้อมูลคอลัมน์ โน้ต และประวัติการอัปเดตทั้งหมดในบอร์ดนี้จะถูกลบออกอย่างถาวร',
+      confirmLabel: 'ลบบอร์ดถาวร',
+      danger: true
+    });
+    if (ok) {
+      await store.deleteBoard(editingBoard.id);
+      store.ui.boardModal = { open: false, editBoardId: null };
+    }
   }
 
   // Join Board state
@@ -72,7 +90,7 @@
       joinCode = '';
       store.ui.joinModalOpen = false;
     } catch (err) {
-      joinError = err?.message || 'ไม่พบบอร์ดรหัสนี้';
+      joinError = err?.message || 'ไม่พบห้องเรียนหรือบอร์ดที่ตรงกับรหัสนี้';
     } finally {
       joinBusy = false;
     }
@@ -80,8 +98,7 @@
 
   // Column Modal state
   let colTitle = $state('');
-  let colEmoji = $state('📌');
-  let colAccent = $state('#007aff');
+  let colAccent = $state('#0066cc');
 
   const editingCol = $derived(
     store.ui.columnModal.colId
@@ -93,12 +110,10 @@
     if (!store.ui.columnModal.open) return;
     if (editingCol) {
       colTitle = editingCol.title;
-      colEmoji = editingCol.emoji || '📌';
-      colAccent = editingCol.accent || '#007aff';
+      colAccent = editingCol.accent || '#0066cc';
     } else {
       colTitle = '';
-      colEmoji = '📌';
-      colAccent = '#007aff';
+      colAccent = '#0066cc';
     }
   });
 
@@ -108,7 +123,7 @@
     store.saveColumn({
       id: editingCol?.id || null,
       title: colTitle.trim(),
-      emoji: colEmoji.trim() || '📌',
+      emoji: '',
       accent: colAccent
     });
     store.ui.columnModal.open = false;
@@ -116,31 +131,44 @@
 
   // Profile Modal state
   let pName = $state('');
-  let pRoleTag = $state('');
-  let pAvatar = $state(AVATAR_PRESETS[0]);
+  let pRolePreset = $state('student');
+  let pCustomRole = $state('');
+  let pAvatarColor = $state('#0066cc');
   let pBusy = $state(false);
 
   $effect(() => {
     if (!store.ui.profileModalOpen || !store.currentUser) return;
     pName = store.currentUser.displayName || '';
-    pRoleTag = store.currentUser.roleTag || '';
-    pAvatar =
-      AVATAR_PRESETS.find((a) => a.emoji === store.currentUser.avatarEmoji) || {
-        emoji: store.currentUser.avatarEmoji || '✨',
-        color: store.currentUser.avatarColor || '#007aff'
-      };
+    const existingRole = store.currentUser.roleTag || '';
+    const matchedPreset = ROLE_PRESETS.find((r) => r.label === existingRole && r.id !== 'member');
+    if (matchedPreset) {
+      pRolePreset = matchedPreset.id;
+      pCustomRole = '';
+    } else if (existingRole) {
+      pRolePreset = 'member';
+      pCustomRole = existingRole;
+    } else {
+      pRolePreset = 'student';
+      pCustomRole = '';
+    }
+    pAvatarColor = store.currentUser.avatarColor || AVATAR_PRESETS[0].color;
   });
 
   async function onProfileSubmit(e) {
     e.preventDefault();
     if (!pName.trim()) return;
+    const roleTag =
+      pRolePreset === 'member'
+        ? pCustomRole.trim() || 'สมาชิกทีม'
+        : ROLE_PRESETS.find((r) => r.id === pRolePreset)?.label || 'นักศึกษา';
+
     pBusy = true;
     try {
       await store.updateProfile({
         displayName: pName.trim(),
-        roleTag: pRoleTag.trim() || 'Member',
-        avatarEmoji: pAvatar.emoji,
-        avatarColor: pAvatar.color
+        roleTag,
+        avatarEmoji: getAvatarInitials(pName.trim()),
+        avatarColor: pAvatarColor
       });
       store.ui.profileModalOpen = false;
     } finally {
@@ -152,7 +180,7 @@
     const code = store.activeBoard?.inviteCode || '';
     if (!code) return;
     try { await navigator.clipboard.writeText(code); } catch {}
-    store.addToast(`คัดลอกรหัสเชิญ "${code}" แล้ว 📋`);
+    store.addToast(`คัดลอกรหัสเข้าห้อง "${code}" แล้ว`);
   }
 
   async function copyInviteLink() {
@@ -160,44 +188,66 @@
     if (!code) return;
     const link = `${window.location.origin}${window.location.pathname}?join=${encodeURIComponent(code)}`;
     try { await navigator.clipboard.writeText(link); } catch {}
-    store.addToast('คัดลอกลิงก์เชิญเข้าบอร์ดแล้ว 🔗');
+    store.addToast('คัดลอกลิงก์เชิญเข้าห้องเรียนแล้ว');
+  }
+
+  async function onRemoveMember(m) {
+    const ok = await store.requestConfirm({
+      title: `นำ "${m.displayName}" ออกจากบอร์ด?`,
+      message: 'สมาชิกคนนี้จะไม่สามารถเข้าถึงบอร์ดนี้ได้จนกว่าจะเข้าร่วมด้วยรหัสใหม่อีกครั้ง',
+      confirmLabel: 'นำออกจากบอร์ด',
+      danger: true
+    });
+    if (ok) store.removeMember(m.userId);
+  }
+
+  async function onLeaveBoard() {
+    if (!store.activeBoard || !store.currentUser) return;
+    const ok = await store.requestConfirm({
+      title: `ออกจากบอร์ด "${store.activeBoard.title}"?`,
+      message: 'คุณสามารถกลับเข้ามาใหม่ได้ภายหลังหากมีรหัสเชิญของห้องนี้',
+      confirmLabel: 'ออกจากบอร์ด',
+      danger: true
+    });
+    if (ok) store.removeMember(store.currentUser.id);
   }
 </script>
 
 <!-- 1) Create / Edit Board Modal -->
 {#if store.ui.boardModal.open}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="modal-backdrop" onclick={(e) => { if (e.target === e.currentTarget) store.ui.boardModal = { open: false, editBoardId: null }; }}>
+  <div class="modal-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) store.ui.boardModal = { open: false, editBoardId: null }; }}>
     <div class="glass-modal liquid-glass-strong" role="dialog" aria-modal="true" aria-label="สร้างหรือแก้ไขบอร์ด">
       <div class="small-modal-header">
-        <h2>{editingBoard ? '✎ ตั้งค่าบอร์ด' : '＋ สร้างบอร์ดใหม่'}</h2>
-        <button type="button" class="icon-btn" aria-label="ปิด" onclick={() => (store.ui.boardModal = { open: false, editBoardId: null })}>✕</button>
+        <h2>
+          <Icon name={editingBoard ? 'settings' : 'plus'} size={18} />
+          <span>{editingBoard ? 'ตั้งค่าห้องเรียน / บอร์ด' : 'สร้างห้องเรียน / บอร์ดใหม่'}</span>
+        </h2>
+        <button type="button" class="icon-btn" aria-label="ปิด" onclick={() => (store.ui.boardModal = { open: false, editBoardId: null })}>
+          <Icon name="x" size={16} />
+        </button>
       </div>
 
       <form class="small-modal-body" onsubmit={onBoardSubmit}>
         <div class="form-field">
-          <label for="bTitle">ชื่อบอร์ด</label>
-          <input id="bTitle" type="text" bind:value={bTitle} placeholder="เช่น Product Roadmap, Sprint Q1, งานออกแบบ..." required maxlength="60" />
+          <label for="bTitle">ชื่อห้องเรียนหรือบอร์ด</label>
+          <input
+            id="bTitle"
+            type="text"
+            bind:value={bTitle}
+            placeholder="เช่น CS101 ระดมสมองสัปดาห์ที่ 4, โปรเจกต์กลุ่ม 2..."
+            required
+            maxlength="60"
+          />
         </div>
         <div class="form-field">
-          <label for="bSub">คำอธิบายสั้นๆ (ไม่บังคับ)</label>
-          <input id="bSub" type="text" bind:value={bSubtitle} placeholder="เช่น ติดตามงานประจำสัปดาห์ของทีม..." maxlength="120" />
-        </div>
-        <div class="form-field">
-          <span class="field-label">เลือกไอคอนบอร์ด</span>
-          <div class="emoji-picker-row">
-            {#each emojiList as em}
-              <button
-                type="button"
-                class="emoji-opt"
-                class:active={bIcon === em}
-                aria-label="เลือกไอคอน {em}"
-                onclick={() => (bIcon = em)}
-              >
-                {em}
-              </button>
-            {/each}
-          </div>
+          <label for="bSub">คำอธิบายรายวิชา / วัตถุประสงค์ (ไม่บังคับ)</label>
+          <input
+            id="bSub"
+            type="text"
+            bind:value={bSubtitle}
+            placeholder="เช่น Sec 01 · ภาคเรียนที่ 2 · อ.สมชาย"
+            maxlength="120"
+          />
         </div>
 
         <div class="form-grid">
@@ -206,7 +256,7 @@
               <label for="bTpl">เทมเพลตคอลัมน์เริ่มต้น</label>
               <select id="bTpl" bind:value={bTemplate}>
                 {#each Object.entries(BOARD_TEMPLATES) as [key, tpl]}
-                  <option value={key}>{tpl.name}</option>
+                  <option value={key}>{tpl.name} ({tpl.tag})</option>
                 {/each}
               </select>
             </div>
@@ -215,7 +265,7 @@
             <label for="bTheme">ธีมประจำบอร์ด</label>
             <select id="bTheme" bind:value={bThemeId}>
               {#each store.allThemes as t}
-                <option value={t.id}>{t.emoji || '🎨'} {t.name}{t.builtin ? '' : ' (กำหนดเอง)'}</option>
+                <option value={t.id}>{t.name}{t.builtin ? '' : ' (กำหนดเอง)'}</option>
               {/each}
             </select>
           </div>
@@ -223,29 +273,24 @@
 
         <label class="checkbox-row">
           <input type="checkbox" bind:checked={bUseMemberTabs} />
-          <span>เปิดแถบกรองแยกตามสมาชิกในบอร์ด</span>
+          <span>เปิดแถบกรองโน้ตแยกตามสมาชิกในห้องเรียน</span>
         </label>
 
         <div class="modal-footer">
           {#if editingBoard && editingBoard.ownerId === store.currentUser?.id}
-            <button
-              type="button"
-              class="btn btn-danger-ghost"
-              onclick={async () => {
-                if (confirm(`ต้องการลบบอร์ด "${editingBoard.title}" ถาวรใช่ไหม?`)) {
-                  await store.deleteBoard(editingBoard.id);
-                  store.ui.boardModal = { open: false, editBoardId: null };
-                }
-              }}
-            >
-              🗑️ ลบบอร์ดนี้
+            <button type="button" class="btn btn-danger-ghost" onclick={onDeleteBoard}>
+              <Icon name="trash" size={14} />
+              <span>ลบบอร์ดนี้</span>
             </button>
           {:else}
             <span></span>
           {/if}
           <div class="modal-footer-right">
             <button type="button" class="btn btn-glass" onclick={() => (store.ui.boardModal = { open: false, editBoardId: null })}>ยกเลิก</button>
-            <button type="submit" class="btn btn-primary">💾 บันทึกบอร์ด</button>
+            <button type="submit" class="btn btn-primary">
+              <Icon name="check" size={15} />
+              <span>{editingBoard ? 'บันทึกการตั้งค่า' : 'สร้างบอร์ด'}</span>
+            </button>
           </div>
         </div>
       </form>
@@ -255,28 +300,33 @@
 
 <!-- 2) Join Board Modal -->
 {#if store.ui.joinModalOpen}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="modal-backdrop" onclick={(e) => { if (e.target === e.currentTarget) { store.ui.joinModalOpen = false; joinError = ''; } }}>
-    <div class="glass-modal liquid-glass-strong" role="dialog" aria-modal="true" aria-label="เข้าร่วมบอร์ดด้วยรหัสเชิญ">
+  <div class="modal-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) { store.ui.joinModalOpen = false; joinError = ''; } }}>
+    <div class="glass-modal liquid-glass-strong" role="dialog" aria-modal="true" aria-label="เข้าร่วมห้องเรียนด้วยรหัสเชิญ">
       <div class="small-modal-header">
-        <h2>🔑 เข้าร่วมบอร์ดทีมด้วยรหัสเชิญ</h2>
-        <button type="button" class="icon-btn" aria-label="ปิด" onclick={() => { store.ui.joinModalOpen = false; joinError = ''; }}>✕</button>
+        <h2>
+          <Icon name="key" size={18} />
+          <span>เข้าร่วมห้องเรียนด้วยรหัสเชิญ</span>
+        </h2>
+        <button type="button" class="icon-btn" aria-label="ปิด" onclick={() => { store.ui.joinModalOpen = false; joinError = ''; }}>
+          <Icon name="x" size={16} />
+        </button>
       </div>
       <form class="small-modal-body" onsubmit={onJoinSubmit}>
-        <p class="sync-hint">กรอกรหัสเชิญ (Invite Code) จากเจ้าของบอร์ดในเมนู <strong>👥 สมาชิก &amp; แชร์บอร์ด</strong> เพื่อเข้าทำงานร่วมกันแบบเรียลไทม์</p>
+        <p class="sync-hint">กรอกรหัสเข้าห้อง (Invite Code) ที่อาจารย์หรือหัวหน้าทีมแจ้ง เพื่อเข้าร่วมบอร์ดและทำงานร่วมกันทันที</p>
         {#if joinError}
           <div class="auth-error" role="alert">{joinError}</div>
         {/if}
         <div class="form-field">
-          <label for="joinCodeInp">รหัสเชิญ (Invite Code)</label>
-          <input id="joinCodeInp" type="text" class="code-input" bind:value={joinCode} placeholder="เช่น GB-A1B2C3" required />
+          <label for="joinCodeInp">รหัสเข้าห้อง (Invite Code)</label>
+          <input id="joinCodeInp" type="text" class="code-input" bind:value={joinCode} placeholder="GB-A1B2C3" required />
         </div>
         <div class="modal-footer">
           <span></span>
           <div class="modal-footer-right">
             <button type="button" class="btn btn-glass" onclick={() => { store.ui.joinModalOpen = false; joinError = ''; }}>ยกเลิก</button>
             <button type="submit" class="btn btn-primary" disabled={joinBusy}>
-              {joinBusy ? 'กำลังเข้าร่วม...' : '🚀 เข้าร่วมบอร์ด'}
+              <Icon name="check" size={15} />
+              <span>{joinBusy ? 'กำลังเข้าร่วม...' : 'เข้าร่วมห้องเรียน'}</span>
             </button>
           </div>
         </div>
@@ -285,35 +335,79 @@
   </div>
 {/if}
 
-<!-- 3) Members & Share Modal -->
+<!-- 3) Members & Classroom Share Modal -->
 {#if store.ui.membersModalOpen && store.activeBoard}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="modal-backdrop" onclick={(e) => { if (e.target === e.currentTarget) store.ui.membersModalOpen = false; }}>
-    <div class="glass-modal liquid-glass-strong" role="dialog" aria-modal="true" aria-label="สมาชิกและแชร์บอร์ด">
+  <div class="modal-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) store.ui.membersModalOpen = false; }}>
+    <div class="glass-modal liquid-glass-strong" role="dialog" aria-modal="true" aria-label="สมาชิกและรหัสเข้าห้องเรียน">
       <div class="small-modal-header">
-        <h2>👥 สมาชิก &amp; แชร์บอร์ด</h2>
-        <button type="button" class="icon-btn" aria-label="ปิด" onclick={() => (store.ui.membersModalOpen = false)}>✕</button>
+        <h2>
+          <Icon name="users" size={18} />
+          <span>สมาชิก &amp; รหัสเข้าห้องเรียน</span>
+        </h2>
+        <button type="button" class="icon-btn" aria-label="ปิด" onclick={() => (store.ui.membersModalOpen = false)}>
+          <Icon name="x" size={16} />
+        </button>
       </div>
       <div class="small-modal-body">
         <div class="invite-share-box">
-          <div>
-            <div class="invite-label">รหัสเชิญเข้าบอร์ดนี้ (Invite Code)</div>
-            <div class="invite-code-big">{store.activeBoard.inviteCode || '—'}</div>
+          <div class="invite-share-top">
+            <div>
+              <div class="invite-label">รหัสเชิญเข้าห้องเรียน (Invite Code)</div>
+              <div class="invite-code-big">{store.activeBoard.inviteCode || '—'}</div>
+            </div>
+            <button
+              type="button"
+              class="btn btn-primary"
+              onclick={() => { store.ui.membersModalOpen = false; store.ui.codeOverlayOpen = true; }}
+            >
+              <Icon name="maximize" size={14} />
+              <span>ฉายเต็มจอ</span>
+            </button>
           </div>
           <div class="invite-share-actions">
-            <button type="button" class="btn btn-primary" onclick={copyInviteCode}>📋 คัดลอกรหัส</button>
-            <button type="button" class="btn btn-glass" onclick={copyInviteLink}>🔗 คัดลอกลิงก์</button>
+            <button type="button" class="btn btn-glass" onclick={copyInviteCode}>
+              <Icon name="copy" size={14} />
+              <span>คัดลอกรหัส</span>
+            </button>
+            <button type="button" class="btn btn-glass" onclick={copyInviteLink}>
+              <Icon name="link" size={14} />
+              <span>คัดลอกลิงก์เชิญ</span>
+            </button>
           </div>
         </div>
 
+        {#if store.currentUserBoardRole === 'owner' && store.nonOwnerMembers.length > 0}
+          <div class="classroom-control-bar">
+            <div class="classroom-control-text">
+              <strong>ควบคุมสิทธิ์การแก้ไขทั้งห้อง</strong>
+              <span>
+                {store.allNonOwnersLocked
+                  ? 'ขณะนี้บอร์ดถูกล็อก — นักศึกษาดูได้อย่างเดียว'
+                  : 'ขณะนี้นักศึกษาสามารถแปะโน้ตและแก้ไขบนบอร์ดได้'}
+              </span>
+            </div>
+            <button
+              type="button"
+              class="btn"
+              class:btn-primary={store.allNonOwnersLocked}
+              class:btn-glass={!store.allNonOwnersLocked}
+              onclick={() => store.setAllNonOwnerRole(store.allNonOwnersLocked ? 'editor' : 'viewer')}
+            >
+              <Icon name={store.allNonOwnersLocked ? 'unlock' : 'lock'} size={14} />
+              <span>{store.allNonOwnersLocked ? 'ปลดล็อกบอร์ด' : 'ล็อกชั่วคราว'}</span>
+            </button>
+          </div>
+        {/if}
+
         <div class="form-field">
-          <span class="field-label">สมาชิกในบอร์ดนี้ ({store.activeBoardMembers.length})</span>
+          <span class="field-label tabular-nums">สมาชิกในห้องนี้ ({store.activeBoardMembers.length} คน)</span>
           <div class="members-list">
             {#each store.activeBoardMembers as m (m.userId)}
+              {@const memberIsInst = m.role === 'owner' || isInstructorRole(m.roleTag)}
               <div class="member-row">
                 <div class="member-left">
                   <span class="member-avatar-sm" style="background: {m.avatarColor || 'var(--accent-primary)'}">
-                    {m.avatarEmoji || '✨'}
+                    {getAvatarInitials(m.displayName)}
                   </span>
                   <div>
                     <strong>
@@ -322,7 +416,12 @@
                         <span class="you-tag">(คุณ)</span>
                       {/if}
                     </strong>
-                    <div style="font-size:0.74rem; opacity:0.72">{m.roleTag || 'Member'}</div>
+                    <div class="member-meta-sub">
+                      {#if memberIsInst}
+                        <Icon name="graduationCap" size={12} />
+                      {/if}
+                      <span>{m.roleTag || 'นักศึกษา'}</span>
+                    </div>
                   </div>
                 </div>
 
@@ -334,25 +433,24 @@
                       value={m.role}
                       onchange={(e) => store.changeMemberRole(m.userId, e.currentTarget.value)}
                     >
-                      <option value="editor">✏️ Editor</option>
-                      <option value="viewer">👁️ Viewer</option>
+                      <option value="editor">แก้ไขได้ (Editor)</option>
+                      <option value="viewer">ดูอย่างเดียว (Viewer)</option>
                     </select>
                     <button
                       type="button"
                       class="col-icon-btn"
-                      title="ลบออกจากบอร์ด"
-                      aria-label="ลบ {m.displayName} ออกจากบอร์ด"
-                      onclick={() => {
-                        if (confirm(`นำ "${m.displayName}" ออกจากบอร์ดนี้ใช่ไหม?`)) {
-                          store.removeMember(m.userId);
-                        }
-                      }}
+                      title="นำออกจากห้องเรียน"
+                      aria-label="นำ {m.displayName} ออกจากบอร์ด"
+                      onclick={() => onRemoveMember(m)}
                     >
-                      ✕
+                      <Icon name="x" size={14} />
                     </button>
                   {:else}
                     <span class="member-badge">
-                      {m.role === 'owner' ? '👑 Owner' : m.role === 'viewer' ? '👁️ Viewer' : '✏️ Editor'}
+                      <Icon name={m.role === 'owner' ? 'shield' : m.role === 'viewer' ? 'lock' : 'edit'} size={12} />
+                      <span>
+                        {m.role === 'owner' ? 'ผู้สร้าง' : m.role === 'viewer' ? 'ดูอย่างเดียว' : 'แก้ไขได้'}
+                      </span>
                     </span>
                   {/if}
                 </div>
@@ -363,16 +461,9 @@
 
         {#if store.currentUserBoardRole !== 'owner' && store.currentUser}
           <div class="modal-footer">
-            <button
-              type="button"
-              class="btn btn-danger-ghost"
-              onclick={() => {
-                if (confirm(`ต้องการออกจากบอร์ด "${store.activeBoard.title}" ใช่ไหม?`)) {
-                  store.removeMember(store.currentUser.id);
-                }
-              }}
-            >
-              🚪 ออกจากบอร์ดนี้
+            <button type="button" class="btn btn-danger-ghost" onclick={onLeaveBoard}>
+              <Icon name="logout" size={14} />
+              <span>ออกจากบอร์ดนี้</span>
             </button>
             <button type="button" class="btn btn-glass" onclick={() => (store.ui.membersModalOpen = false)}>ปิด</button>
           </div>
@@ -384,33 +475,34 @@
 
 <!-- 4) Column Add / Edit Modal -->
 {#if store.ui.columnModal.open && store.canEditActiveBoard}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="modal-backdrop" onclick={(e) => { if (e.target === e.currentTarget) store.ui.columnModal.open = false; }}>
-    <div class="glass-modal liquid-glass-strong" role="dialog" aria-modal="true" aria-label="เพิ่มหรือแก้ไขคอลัมน์">
+  <div class="modal-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) store.ui.columnModal.open = false; }}>
+    <div class="glass-modal modal-compact liquid-glass-strong" role="dialog" aria-modal="true" aria-label="เพิ่มหรือแก้ไขคอลัมน์">
       <div class="small-modal-header">
-        <h2>{editingCol ? 'แก้ไขคอลัมน์' : 'เพิ่มคอลัมน์ใหม่'}</h2>
-        <button type="button" class="icon-btn" aria-label="ปิด" onclick={() => (store.ui.columnModal.open = false)}>✕</button>
+        <h2>
+          <Icon name="columns" size={18} />
+          <span>{editingCol ? 'แก้ไขคอลัมน์' : 'เพิ่มคอลัมน์ใหม่'}</span>
+        </h2>
+        <button type="button" class="icon-btn" aria-label="ปิด" onclick={() => (store.ui.columnModal.open = false)}>
+          <Icon name="x" size={16} />
+        </button>
       </div>
       <form class="small-modal-body" onsubmit={onColSubmit}>
         <div class="form-field">
           <label for="colTitleInp">ชื่อคอลัมน์</label>
-          <input id="colTitleInp" type="text" bind:value={colTitle} placeholder="เช่น รอตรวจสอบ, พร้อมส่งมอบ..." required />
+          <input id="colTitleInp" type="text" bind:value={colTitle} placeholder="เช่น รออาจารย์ตรวจ, กำลังอภิปราย..." required />
         </div>
-        <div class="form-grid">
-          <div class="form-field">
-            <label for="colEmojiInp">ไอคอน (Emoji)</label>
-            <input id="colEmojiInp" type="text" bind:value={colEmoji} maxlength="4" />
-          </div>
-          <div class="form-field">
-            <label for="colAccentInp">สีแถบหัวคอลัมน์</label>
-            <input id="colAccentInp" type="color" bind:value={colAccent} />
-          </div>
+        <div class="form-field">
+          <label for="colAccentInp">สีจุดสถานะหัวคอลัมน์</label>
+          <input id="colAccentInp" type="color" bind:value={colAccent} />
         </div>
         <div class="modal-footer">
           <span></span>
           <div class="modal-footer-right">
             <button type="button" class="btn btn-glass" onclick={() => (store.ui.columnModal.open = false)}>ยกเลิก</button>
-            <button type="submit" class="btn btn-primary">บันทึกคอลัมน์</button>
+            <button type="submit" class="btn btn-primary">
+              <Icon name="check" size={15} />
+              <span>บันทึกคอลัมน์</span>
+            </button>
           </div>
         </div>
       </form>
@@ -420,12 +512,16 @@
 
 <!-- 5) Activity Feed Modal -->
 {#if store.ui.activityModalOpen && store.activeBoard}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="modal-backdrop" onclick={(e) => { if (e.target === e.currentTarget) store.ui.activityModalOpen = false; }}>
+  <div class="modal-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) store.ui.activityModalOpen = false; }}>
     <div class="glass-modal liquid-glass-strong" role="dialog" aria-modal="true" aria-label="ประวัติการอัปเดตล่าสุด">
       <div class="small-modal-header">
-        <h2>📜 ประวัติการอัปเดตล่าสุด</h2>
-        <button type="button" class="icon-btn" aria-label="ปิด" onclick={() => (store.ui.activityModalOpen = false)}>✕</button>
+        <h2>
+          <Icon name="history" size={18} />
+          <span>ประวัติการอัปเดตล่าสุด</span>
+        </h2>
+        <button type="button" class="icon-btn" aria-label="ปิด" onclick={() => (store.ui.activityModalOpen = false)}>
+          <Icon name="x" size={16} />
+        </button>
       </div>
       <div class="activity-list">
         {#if !store.activeBoard.activities?.length}
@@ -434,7 +530,7 @@
           {#each store.activeBoard.activities as act, i (act.id || i)}
             <div class="activity-item">
               <div class="activity-top">
-                <span class="activity-actor">{act.actor || 'Member'}</span>
+                <span class="activity-actor">{act.actor || 'สมาชิก'}</span>
                 <span class="activity-time">{formatRelativeTime(act.created_at)}</span>
               </div>
               <div>{act.action}</div>
@@ -448,49 +544,171 @@
 
 <!-- 6) Profile Edit Modal -->
 {#if store.ui.profileModalOpen && store.currentUser}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="modal-backdrop" onclick={(e) => { if (e.target === e.currentTarget) store.ui.profileModalOpen = false; }}>
+  <div class="modal-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) store.ui.profileModalOpen = false; }}>
     <div class="glass-modal liquid-glass-strong" role="dialog" aria-modal="true" aria-label="แก้ไขโปรไฟล์ของคุณ">
       <div class="small-modal-header">
-        <h2>✨ แก้ไขโปรไฟล์ของคุณ</h2>
-        <button type="button" class="icon-btn" aria-label="ปิด" onclick={() => (store.ui.profileModalOpen = false)}>✕</button>
+        <h2>
+          <Icon name="user" size={18} />
+          <span>แก้ไขโปรไฟล์และบทบาท</span>
+        </h2>
+        <button type="button" class="icon-btn" aria-label="ปิด" onclick={() => (store.ui.profileModalOpen = false)}>
+          <Icon name="x" size={16} />
+        </button>
       </div>
       <form class="small-modal-body" onsubmit={onProfileSubmit}>
         <div class="form-field">
-          <label for="profName">ชื่อที่แสดง</label>
+          <label for="profName">ชื่อที่แสดงในห้องเรียน</label>
           <input id="profName" type="text" bind:value={pName} maxlength="32" required />
         </div>
+
         <div class="form-field">
-          <label for="profRole">ตำแหน่ง / บทบาท</label>
-          <input id="profRole" type="text" bind:value={pRoleTag} placeholder="เช่น Developer, Designer, Manager" maxlength="28" />
-        </div>
-        <div class="form-field">
-          <span class="field-label">ไอคอน &amp; สีประจำตัว</span>
-          <div class="avatar-preset-row">
-            {#each AVATAR_PRESETS as av (av.emoji)}
+          <span class="field-label">บทบาทของคุณ</span>
+          <div class="role-preset-grid">
+            {#each ROLE_PRESETS as r (r.id)}
               <button
                 type="button"
-                class="avatar-preset-btn"
-                class:active={pAvatar.emoji === av.emoji && pAvatar.color === av.color}
-                style="--av-color: {av.color}"
-                aria-label="เลือกไอคอน {av.emoji}"
-                onclick={() => (pAvatar = av)}
+                class="role-preset-btn"
+                class:active={pRolePreset === r.id}
+                onclick={() => (pRolePreset = r.id)}
               >
-                {av.emoji}
+                <Icon name={r.isInstructor ? 'graduationCap' : r.id === 'student' ? 'bookOpen' : 'user'} size={15} />
+                <span>{r.label}</span>
               </button>
             {/each}
           </div>
         </div>
+
+        {#if pRolePreset === 'member'}
+          <div class="form-field">
+            <label for="profRoleCustom">ระบุตำแหน่งหรือกลุ่ม</label>
+            <input id="profRoleCustom" type="text" bind:value={pCustomRole} placeholder="เช่น กลุ่ม 2, Developer, Designer" maxlength="28" />
+          </div>
+        {/if}
+
+        <div class="form-field">
+          <span class="field-label">สีประจำตัว</span>
+          <div class="avatar-preset-row">
+            {#each AVATAR_PRESETS as av (av.color)}
+              <button
+                type="button"
+                class="avatar-color-dot"
+                class:active={pAvatarColor === av.color}
+                style="--av-color: {av.color}"
+                aria-label="เลือกสี {av.label}"
+                onclick={() => (pAvatarColor = av.color)}
+              >
+                {#if pAvatarColor === av.color}
+                  <Icon name="check" size={14} strokeWidth={2.4} />
+                {/if}
+              </button>
+            {/each}
+          </div>
+        </div>
+
         <div class="modal-footer">
-          <span style="font-size:0.75rem; opacity:0.65;">{store.currentUser.email}</span>
+          <span style="font-size:0.76rem; color: var(--text-muted);">{store.currentUser.email}</span>
           <div class="modal-footer-right">
             <button type="button" class="btn btn-glass" onclick={() => (store.ui.profileModalOpen = false)}>ยกเลิก</button>
             <button type="submit" class="btn btn-primary" disabled={pBusy}>
-              {pBusy ? 'กำลังบันทึก...' : '💾 บันทึกโปรไฟล์'}
+              <Icon name="check" size={15} />
+              <span>{pBusy ? 'กำลังบันทึก...' : 'บันทึกโปรไฟล์'}</span>
             </button>
           </div>
         </div>
       </form>
+    </div>
+  </div>
+{/if}
+
+<!-- 7) Full-Screen Classroom Code Projection Overlay (for Lecture Hall Projectors) -->
+{#if store.ui.codeOverlayOpen && store.activeBoard}
+  <div class="code-projection-overlay" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) store.ui.codeOverlayOpen = false; }}>
+    <div class="code-projection-card liquid-glass-strong" role="dialog" aria-modal="true" aria-label="รหัสเข้าห้องเรียนสำหรับฉายหน้าจอ">
+      <div class="code-projection-header">
+        <span class="role-badge-instructor">
+          <Icon name="graduationCap" size={14} />
+          <span>รหัสเข้าร่วมห้องเรียน</span>
+        </span>
+        <button
+          type="button"
+          class="icon-btn"
+          title="ปิด (Esc)"
+          aria-label="ปิดหน้าต่างรหัสเข้าห้อง"
+          onclick={() => (store.ui.codeOverlayOpen = false)}
+        >
+          <Icon name="x" size={17} />
+        </button>
+      </div>
+
+      <div>
+        <h2 class="code-projection-title">{store.activeBoard.title}</h2>
+        {#if store.activeBoard.subtitle}
+          <p class="code-projection-sub">{store.activeBoard.subtitle}</p>
+        {/if}
+      </div>
+
+      <div class="code-projection-code" aria-label="รหัสห้องเรียน {store.activeBoard.inviteCode}">
+        {store.activeBoard.inviteCode || '—'}
+      </div>
+
+      <div class="code-projection-meta tabular-nums">
+        <span>เข้าร่วมแล้ว <strong>{store.activeBoardMembers.length}</strong> คน</span>
+        <span>·</span>
+        <span>เปิด GlassBoard แล้วกด <strong>เข้าร่วมด้วยรหัสห้อง</strong></span>
+      </div>
+
+      <div class="code-projection-actions">
+        <button type="button" class="btn btn-primary" onclick={copyInviteCode}>
+          <Icon name="copy" size={15} />
+          <span>คัดลอกรหัสเข้าห้อง</span>
+        </button>
+        <button type="button" class="btn btn-glass" onclick={copyInviteLink}>
+          <Icon name="link" size={15} />
+          <span>คัดลอกลิงก์เชิญตรง</span>
+        </button>
+        <button type="button" class="btn btn-glass" onclick={() => (store.ui.codeOverlayOpen = false)}>
+          กลับไปที่บอร์ด
+        </button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<!-- 8) Liquid Glass Confirm Dialog (Replaces native window.confirm) -->
+{#if store.ui.confirmDialog.open}
+  <div class="modal-backdrop" role="presentation" style="z-index: 180;" onclick={(e) => { if (e.target === e.currentTarget) store.resolveConfirm(false); }}>
+    <div class="glass-modal modal-compact liquid-glass-strong" role="alertdialog" aria-modal="true" aria-label={store.ui.confirmDialog.title}>
+      <div class="small-modal-header">
+        <h2>
+          <Icon name={store.ui.confirmDialog.danger ? 'alertTriangle' : 'helpCircle'} size={18} />
+          <span>{store.ui.confirmDialog.title}</span>
+        </h2>
+        <button type="button" class="icon-btn" aria-label="ปิด" onclick={() => store.resolveConfirm(false)}>
+          <Icon name="x" size={16} />
+        </button>
+      </div>
+      <div class="small-modal-body">
+        {#if store.ui.confirmDialog.message}
+          <p class="confirm-message">{store.ui.confirmDialog.message}</p>
+        {/if}
+        <div class="modal-footer">
+          <span></span>
+          <div class="modal-footer-right">
+            <button type="button" class="btn btn-glass" onclick={() => store.resolveConfirm(false)}>
+              {store.ui.confirmDialog.cancelLabel || 'ยกเลิก'}
+            </button>
+            <button
+              type="button"
+              class="btn"
+              class:btn-danger-ghost={store.ui.confirmDialog.danger}
+              class:btn-primary={!store.ui.confirmDialog.danger}
+              onclick={() => store.resolveConfirm(true)}
+            >
+              {store.ui.confirmDialog.confirmLabel || 'ยืนยัน'}
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 {/if}

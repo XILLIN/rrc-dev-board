@@ -68,6 +68,7 @@ function mergeSingleCard(baseCard, localCard, remoteCard) {
     'columnId',
     'title',
     'description',
+    'feedback',
     'color',
     'category',
     'reference',
@@ -103,6 +104,27 @@ function mergeSingleCard(baseCard, localCard, remoteCard) {
   } else if (localAssChanged && remoteAssChanged) {
     // Union of both if both added different members
     merged.assignees = Array.from(new Set([...rAss, ...lAss]));
+  }
+
+  // Merge votes (peer upvotes / reactions)
+  const bVotes = baseCard?.votes || [];
+  const lVotes = localCard?.votes || [];
+  const rVotes = remoteCard?.votes || [];
+  const localVotesChanged = stableStringify(bVotes) !== stableStringify(lVotes);
+  const remoteVotesChanged = stableStringify(bVotes) !== stableStringify(rVotes);
+  if (localVotesChanged && !remoteVotesChanged) {
+    merged.votes = deepCopy(lVotes);
+  } else if (localVotesChanged && remoteVotesChanged) {
+    const baseSet = new Set(bVotes);
+    const localSet = new Set(lVotes);
+    const resultSet = new Set(rVotes);
+    for (const id of localSet) {
+      if (!baseSet.has(id)) resultSet.add(id);
+    }
+    for (const id of baseSet) {
+      if (!localSet.has(id)) resultSet.delete(id);
+    }
+    merged.votes = Array.from(resultSet);
   }
 
   // Merge checklist items cleanly by ID
