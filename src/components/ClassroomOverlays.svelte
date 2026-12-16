@@ -7,6 +7,7 @@
     isInstructorRole,
     getAvatarInitials
   } from '../lib/store.svelte.js';
+  import { parseReferenceLink, isSafeImageSrc } from '../lib/media.js';
   import Icon from './Icon.svelte';
 
   // 1) QR Code SVG generator for Full-Screen Classroom Join Overlay
@@ -283,17 +284,49 @@
 
         <h2 class="spotlight-title">{spotlightCard.title}</h2>
 
+        {#if isSafeImageSrc(spotlightCard.image)}
+          <button
+            type="button"
+            class="detail-image-wrap spotlight-image-wrap"
+            title="คลิกเพื่อดูภาพขนาดเต็ม"
+            onclick={() => (store.ui.lightboxImage = spotlightCard.image)}
+          >
+            <img src={spotlightCard.image} alt={spotlightCard.title} class="detail-image" />
+            <span class="detail-image-zoom-hint">
+              <Icon name="zoomIn" size={14} />
+              <span>ขยายรูปเต็มจอ</span>
+            </span>
+          </button>
+        {/if}
+
         {#if spotlightCard.description}
           <p class="spotlight-desc">{spotlightCard.description}</p>
         {/if}
 
         {#if spotlightCard.reference}
-          <div>
-            <span class="detail-resource-chip">
-              <Icon name="paperclip" size={14} />
-              <span>{spotlightCard.reference}</span>
-            </span>
-          </div>
+          {@const refInfo = parseReferenceLink(spotlightCard.reference)}
+          {#if refInfo}
+            <div>
+              {#if refInfo.isLink}
+                <a
+                  class="detail-resource-chip is-link"
+                  href={refInfo.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={refInfo.fullText}
+                >
+                  <Icon name="link" size={14} />
+                  <span>{refInfo.label}</span>
+                  <Icon name="externalLink" size={12} />
+                </a>
+              {:else}
+                <span class="detail-resource-chip" title={refInfo.fullText}>
+                  <Icon name="paperclip" size={14} />
+                  <span>{refInfo.label}</span>
+                </span>
+              {/if}
+            </div>
+          {/if}
         {/if}
 
         {#if checklist.length > 0}
@@ -512,5 +545,21 @@
         </div>
       </div>
     </div>
+  </div>
+{/if}
+
+<!-- 4) Full-Screen Image Lightbox -->
+{#if store.ui.lightboxImage}
+  <div class="lightbox-overlay" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) store.ui.lightboxImage = ''; }}>
+    <button
+      type="button"
+      class="lightbox-close-btn liquid-glass-strong"
+      title="ปิดภาพขยาย (Esc)"
+      aria-label="ปิดภาพขยาย"
+      onclick={() => (store.ui.lightboxImage = '')}
+    >
+      <Icon name="x" size={20} />
+    </button>
+    <img src={store.ui.lightboxImage} alt="ภาพขยายเต็มจอ" class="lightbox-image" />
   </div>
 {/if}

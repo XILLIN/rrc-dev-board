@@ -8,6 +8,7 @@
     isInstructorRole,
     todayIso
   } from '../lib/store.svelte.js';
+  import { parseReferenceLink, isSafeImageSrc } from '../lib/media.js';
   import Icon from './Icon.svelte';
 
   let viewportEl = $state(null);
@@ -529,15 +530,39 @@
 
                   <h3 class="card-title">{card.title}</h3>
 
+                  {#if isSafeImageSrc(card.image)}
+                    <div class="card-thumb-wrap">
+                      <img src={card.image} alt={card.title} class="card-thumb" loading="lazy" />
+                    </div>
+                  {/if}
+
                   {#if card.description}
                     <p class="card-desc">{card.description}</p>
                   {/if}
 
                   {#if card.reference}
-                    <div class="card-resource" title={card.reference}>
-                      <Icon name="paperclip" size={11} />
-                      <span>{card.reference}</span>
-                    </div>
+                    {@const refInfo = parseReferenceLink(card.reference)}
+                    {#if refInfo}
+                      {#if refInfo.isLink}
+                        <a
+                          class="card-resource is-link"
+                          href={refInfo.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={refInfo.fullText}
+                          onclick={(e) => e.stopPropagation()}
+                        >
+                          <Icon name="link" size={11} />
+                          <span>{refInfo.label}</span>
+                          <Icon name="externalLink" size={10} />
+                        </a>
+                      {:else}
+                        <div class="card-resource" title={refInfo.fullText}>
+                          <Icon name="paperclip" size={11} />
+                          <span>{refInfo.label}</span>
+                        </div>
+                      {/if}
+                    {/if}
                   {/if}
 
                   {#if card.feedback}

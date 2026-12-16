@@ -10,6 +10,7 @@
     isDueSoonOrOverdue,
     isInstructorRole
   } from '../lib/store.svelte.js';
+  import { parseReferenceLink, compressImageFile, isSafeImageSrc } from '../lib/media.js';
   import Icon from './Icon.svelte';
 
   let view = $state('read'); // 'read' | 'edit' | 'create'
@@ -22,6 +23,13 @@
   let groupTag = $state('');
   let reviewStatus = $state('');
   let reference = $state('');
+  let image = $state('');
+  let imageBusy = $state(false);
+  let imageError = $state('');
+  let imageInfoText = $state('');
+  let showImageUrlBox = $state(false);
+  let imageUrlDraft = $state('');
+  let imageFileInput = $state(null);
   let priority = $state('normal');
   let dueDate = $state('');
   let updatedAt = $state(todayIso());
@@ -29,6 +37,8 @@
   let feedback = $state('');
   let checklist = $state([]);
   let newCkText = $state('');
+
+  const parsedRefPreview = $derived(parseReferenceLink(reference));
 
   const defaultGroupSuggestions = ['กลุ่ม 1', 'กลุ่ม 2', 'กลุ่ม 3', 'กลุ่ม 4', 'กลุ่ม 5', 'กลุ่ม 6'];
 
@@ -68,6 +78,11 @@
       groupTag = store.filters.group !== 'all' ? store.filters.group : '';
       reviewStatus = '';
       reference = '';
+      image = '';
+      imageError = '';
+      imageInfoText = '';
+      showImageUrlBox = false;
+      imageUrlDraft = '';
       priority = 'normal';
       dueDate = '';
       updatedAt = todayIso();
@@ -88,6 +103,11 @@
     groupTag = c.groupTag || '';
     reviewStatus = c.reviewStatus || '';
     reference = c.reference || '';
+    image = c.image || '';
+    imageError = '';
+    imageInfoText = '';
+    showImageUrlBox = false;
+    imageUrlDraft = '';
     priority = c.priority || 'normal';
     dueDate = c.dueDate || '';
     updatedAt = c.updatedAt || todayIso();
@@ -130,6 +150,59 @@
     }
   }
 
+  async function handleImageFile(file) {
+    if (!file) return;
+    imageError = '';
+    imageBusy = true;
+    try {
+      const res = await compressImageFile(file);
+      image = res.dataUrl;
+      imageInfoText = `${res.width}×${res.height} · ~${res.approxKb} KB`;
+      showImageUrlBox = false;
+    } catch (err) {
+      imageError = err?.message || 'ไม่สามารถแนบรูปภาพนี้ได้';
+    } finally {
+      imageBusy = false;
+    }
+  }
+
+  function onImageInputChange(e) {
+    const file = e.target.files?.[0];
+    if (file) handleImageFile(file);
+    e.target.value = '';
+  }
+
+  function onFormPaste(e) {
+    if (view === 'read' || !canModifyThisCard) return;
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const item of items) {
+      if (item.type?.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          handleImageFile(file);
+          return;
+        }
+      }
+    }
+  }
+
+  function applyImageUrl() {
+    imageError = '';
+    const raw = imageUrlDraft.trim();
+    if (!raw) return;
+    const normalized = /^www\./i.test(raw) ? `https://${raw}` : raw;
+    if (!isSafeImageSrc(normalized)) {
+      imageError = 'กรุณาวางลิงก์รูปภาพที่ขึ้นต้นด้วย https://';
+      return;
+    }
+    image = normalized;
+    imageInfoText = 'รูปจากลิงก์ภายนอก';
+    imageUrlDraft = '';
+    showImageUrlBox = false;
+  }
+
   function onSubmit(e) {
     e.preventDefault();
     if (!title.trim() || !canModifyThisCard) return;
@@ -144,6 +217,7 @@
       color,
       category: category.trim(),
       reference: reference.trim(),
+      image: isSafeImageSrc(image) ? image : '',
       priority,
       dueDate: dueDate || '',
       pinned,
@@ -311,12 +385,44 @@
           <h3 class="detail-title">{card.title}</h3>
 
           {#if card.reference}
-            <div>
-              <span class="detail-resource-chip">
-                <Icon name="paperclip" size={13} />
-                <span>{card.reference}</span>
+            {@const refInfo = parseReferenceLink(card.reference)}
+            {#if refInfo}
+              <div>
+                {#if refInfo.isLink}
+                  <a
+                    class="detail-resource-chip is-link"
+                    href={refInfo.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={refInfo.fullText}
+                  >
+                    <Icon name="link" size={13} />
+                    <span>{refInfo.label}</span>
+                    <Icon name="externalLink" size={12} />
+                  </a>
+                {:else}
+                  <span class="detail-resource-chip" title={refInfo.fullText}>
+                    <Icon name="paperclip" size={13} />
+                    <span>{refInfo.label}</span>
+                  </span>
+                {/if}
+              </div>
+            {/if}
+          {/if}
+
+          {#if isSafeImageSrc(card.image)}
+            <button
+              type="button"
+              class="detail-image-wrap"
+              title="คลิกเพื่อดูภาพขนาดเต็ม"
+              onclick={() => (store.ui.lightboxImage = card.image)}
+            >
+              <img src={card.image} alt={card.title} class="detail-image" />
+              <span class="detail-image-zoom-hint">
+                <Icon name="zoomIn" size={13} />
+                <span>ขยายรูป</span>
               </span>
-            </div>
+            </button>
           {/if}
 
           <div class="detail-block">
@@ -432,7 +538,7 @@
           </div>
         </div>
       {:else}
-        <form class="modal-body" onsubmit={onSubmit}>
+        <form class="modal-body" onsubmit={onSubmit} onpaste={onFormPaste}>
           <div class="form-field">
             <label for="cardTitleInp">หัวข้อ / ชื่องาน / ประเด็นคำถาม</label>
             <input
@@ -524,13 +630,104 @@
           </div>
 
           <div class="form-field">
-            <label for="cardRefInp">ลิงก์อ้างอิง / ไฟล์ส่งงาน / เอกสาร (ไม่บังคับ)</label>
+            <label for="cardRefInp">ลิงก์อ้างอิง / ไฟล์ส่งงาน (รองรับการคลิกเปิด และย่อชื่อลิงก์อัตโนมัติ)</label>
             <input
               id="cardRefInp"
               type="text"
               bind:value={reference}
-              placeholder="เช่น ลิงก์ Google Docs, Figma, GitHub PR หรือชื่อสไลด์..."
+              placeholder="วางลิงก์ https://... หรือพิมพ์ ชื่อลิงก์ | https://..."
             />
+            {#if parsedRefPreview?.isLink}
+              <div class="link-preview-hint">
+                <span>แสดงเป็นปุ่มคลิก:</span>
+                <a
+                  class="detail-resource-chip is-link compact"
+                  href={parsedRefPreview.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={parsedRefPreview.fullText}
+                >
+                  <Icon name="link" size={12} />
+                  <span>{parsedRefPreview.label}</span>
+                  <Icon name="externalLink" size={11} />
+                </a>
+              </div>
+            {/if}
+          </div>
+
+          <div class="form-field">
+            <span class="field-label">รูปภาพประกอบ (ไม่บังคับ · กด Ctrl+V วางภาพหน้าจอได้)</span>
+            <input
+              bind:this={imageFileInput}
+              type="file"
+              accept="image/*"
+              hidden
+              onchange={onImageInputChange}
+            />
+
+            {#if isSafeImageSrc(image)}
+              <div class="upload-preview-card">
+                <img src={image} alt="ตัวอย่างรูปภาพแนบ" class="upload-preview-img" />
+                <div class="upload-preview-bar">
+                  <span class="upload-preview-meta">{imageInfoText || 'แนบรูปภาพแล้ว'}</span>
+                  <div class="upload-preview-actions">
+                    <button
+                      type="button"
+                      class="btn btn-ink-outline"
+                      disabled={imageBusy}
+                      onclick={() => imageFileInput?.click()}
+                    >
+                      <Icon name="image" size={13} />
+                      <span>เปลี่ยนรูป</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-danger-ghost"
+                      onclick={() => { image = ''; imageInfoText = ''; imageError = ''; }}
+                    >
+                      <Icon name="trash" size={13} />
+                      <span>ลบ</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            {:else}
+              <div class="upload-drop-row">
+                <button
+                  type="button"
+                  class="btn btn-ink-outline"
+                  disabled={imageBusy}
+                  onclick={() => imageFileInput?.click()}
+                >
+                  <Icon name="image" size={14} />
+                  <span>{imageBusy ? 'กำลังย่อขนาดรูป...' : 'อัปโหลดรูป / ถ่ายภาพ'}</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-ink-ghost"
+                  onclick={() => (showImageUrlBox = !showImageUrlBox)}
+                >
+                  <Icon name="link" size={13} />
+                  <span>วางลิงก์รูปภาพ</span>
+                </button>
+              </div>
+            {/if}
+
+            {#if showImageUrlBox}
+              <div class="checklist-add-row" style="margin-top: 6px;">
+                <input
+                  type="text"
+                  bind:value={imageUrlDraft}
+                  placeholder="https://example.com/diagram.png"
+                  onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); applyImageUrl(); } }}
+                />
+                <button type="button" class="btn btn-ink-outline" onclick={applyImageUrl}>ใช้รูปนี้</button>
+              </div>
+            {/if}
+
+            {#if imageError}
+              <div class="auth-error" role="alert" style="margin-top: 6px;">{imageError}</div>
+            {/if}
           </div>
 
           <div class="form-field">

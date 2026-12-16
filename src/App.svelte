@@ -29,6 +29,7 @@
 
   function anyModalOpen() {
     return (
+      Boolean(store.ui.lightboxImage) ||
       store.ui.confirmDialog.open ||
       store.ui.codeOverlayOpen ||
       store.ui.spotlight.open ||
@@ -47,6 +48,10 @@
 
   function onKeydown(e) {
     if (e.key === 'Escape') {
+      if (store.ui.lightboxImage) {
+        store.ui.lightboxImage = '';
+        return;
+      }
       if (store.ui.confirmDialog.open) {
         store.resolveConfirm(false);
         return;

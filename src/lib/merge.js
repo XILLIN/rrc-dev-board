@@ -75,6 +75,7 @@ function mergeSingleCard(baseCard, localCard, remoteCard) {
     'color',
     'category',
     'reference',
+    'image',
     'priority',
     'dueDate',
     'pinned',

@@ -226,6 +226,7 @@ function createAppStore() {
   let ui = $state({
     cardModal: { open: false, cardId: null, mode: 'read', defaultColId: null },
     spotlight: { open: false, cardId: null, scopeColId: null },
+    lightboxImage: '',
     boardModal: { open: false, editBoardId: null },
     joinModalOpen: false,
     membersModalOpen: false,
@@ -1235,6 +1236,7 @@ function createAppStore() {
     filters.group = 'all';
     filters.review = 'all';
     ui.spotlight = { open: false, cardId: null, scopeColId: null };
+    ui.lightboxImage = '';
     mobileSidebarOpen = false;
     savePrefs();
     if (currentUser?.isCloud) await startActiveBoardSync();
@@ -1692,6 +1694,7 @@ function createAppStore() {
 
   function closeSpotlight() {
     ui.spotlight = { open: false, cardId: null, scopeColId: null };
+    ui.lightboxImage = '';
   }
 
   function exportParticipationCsv() {
@@ -1820,6 +1823,7 @@ function createAppStore() {
       createdByRole: currentUser?.roleTag || '',
       groupTag: '',
       reviewStatus: '',
+      image: '',
       votes: [],
       feedback: '',
       ...payload
