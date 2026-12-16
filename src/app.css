@@ -559,7 +559,6 @@ body[data-tone="dark"] .orb { opacity: 0.28; }
   border: 1px solid var(--glass-border);
   background: var(--border-soft);
   color: var(--text-muted);
-  cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
 }

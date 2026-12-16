@@ -24,7 +24,6 @@
         store.syncBodyTheme();
       }
       store.ui.columnModal.open = false;
-      store.ui.cloudModalOpen = false;
       store.ui.activityModalOpen = false;
     }
   }

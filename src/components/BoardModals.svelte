@@ -1,6 +1,5 @@
 <script>
   import { store, BOARD_TEMPLATES, formatRelativeTime } from '../lib/store.svelte.js';
-  import { getEffectiveSupabaseConfig } from '../lib/supabase.js';
 
   // Board Modal state
   let bTitle = $state('');
@@ -107,22 +106,6 @@
       accent: colAccent
     });
     store.ui.columnModal.open = false;
-  }
-
-  // Cloud Settings state
-  let cloudUrl = $state('');
-  let cloudKey = $state('');
-
-  $effect(() => {
-    if (!store.ui.cloudModalOpen) return;
-    const cfg = getEffectiveSupabaseConfig();
-    cloudUrl = cfg.url;
-    cloudKey = cfg.anonKey;
-  });
-
-  async function onCloudSubmit(e) {
-    e.preventDefault();
-    await store.saveCloudSettings(cloudUrl, cloudKey);
   }
 
   async function copyInviteCode() {
@@ -319,54 +302,7 @@
   </div>
 {/if}
 
-<!-- 5) Supabase Cloud & .env Modal -->
-{#if store.ui.cloudModalOpen}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="modal-backdrop" onclick={(e) => { if (e.target === e.currentTarget) store.ui.cloudModalOpen = false; }}>
-    <div class="glass-modal liquid-glass-strong">
-      <div class="small-modal-header">
-        <h2>☁️ ตั้งค่า Supabase Cloud &amp; .env</h2>
-        <button type="button" class="icon-btn" onclick={() => (store.ui.cloudModalOpen = false)}>✕</button>
-      </div>
-
-      <div class="sync-status-box" class:ok={store.cloud.configured} class:warn={!store.cloud.configured}>
-        {#if store.cloud.configured}
-          <strong>🟢 เชื่อมต่อ Supabase Cloud แล้ว {store.cloud.fromEnv ? '(อ่านจาก .env / GitHub Secrets)' : '(ค่า Override ในเบราว์เซอร์)'}</strong>
-        {:else}
-          <strong>💾 กำลังทำงานในโหมด Local</strong><br />
-          ใส่ค่า <code>VITE_SUPABASE_URL</code> และ <code>VITE_SUPABASE_ANON_KEY</code> ในไฟล์ <code>.env</code> (หรือ GitHub Actions Secrets) หรือวางทดสอบตรงนี้ได้ทันที
-        {/if}
-      </div>
-
-      <form class="small-modal-body" onsubmit={onCloudSubmit}>
-        <div class="form-field">
-          <label for="cloudUrlInp">Supabase Project URL (VITE_SUPABASE_URL)</label>
-          <input id="cloudUrlInp" type="text" bind:value={cloudUrl} placeholder="https://xxxxxxxxxxxx.supabase.co" />
-        </div>
-        <div class="form-field">
-          <label for="cloudKeyInp">Supabase Anon / Publishable Key (VITE_SUPABASE_ANON_KEY)</label>
-          <input id="cloudKeyInp" type="text" bind:value={cloudKey} placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." />
-        </div>
-        <p class="sync-hint">
-          💡 <strong>GitHub Pages + .env:</strong> เพิ่มค่าทั้ง 2 ตัวใน GitHub Repo → <em>Settings → Secrets and variables → Actions</em> แล้ว GitHub Actions จะ Build ให้อัตโนมัติโดยไม่ต้อง Commit ไฟล์ <code>.env</code> ขึ้น Repo
-        </p>
-        <div class="modal-footer">
-          {#if store.cloud.configured && !store.cloud.fromEnv}
-            <button type="button" class="btn btn-danger-ghost" onclick={() => store.disconnectCloud()}>ล้างค่า Override</button>
-          {:else}
-            <span></span>
-          {/if}
-          <div class="modal-footer-right">
-            <button type="button" class="btn btn-glass" onclick={() => (store.ui.cloudModalOpen = false)}>ปิด</button>
-            <button type="submit" class="btn btn-primary">🔗 บันทึก &amp; เชื่อมต่อ</button>
-          </div>
-        </div>
-      </form>
-    </div>
-  </div>
-{/if}
-
-<!-- 6) Activity Feed Modal -->
+<!-- 5) Activity Feed Modal -->
 {#if store.ui.activityModalOpen && store.activeBoard}
   <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
   <div class="modal-backdrop" onclick={(e) => { if (e.target === e.currentTarget) store.ui.activityModalOpen = false; }}>

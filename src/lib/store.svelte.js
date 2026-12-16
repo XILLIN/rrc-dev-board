@@ -1,11 +1,6 @@
 import { RRC_BOARDS_META, RRC_DEFAULT_BOARD, RRC_BOARD_TEMPLATES } from './defaultData.js';
 import { BUILTIN_THEMES, applyThemeConfig } from './themes.js';
-import {
-  getEffectiveSupabaseConfig,
-  createSupabaseInstance,
-  saveCloudOverride,
-  clearCloudOverride
-} from './supabase.js';
+import { isSupabaseConfigured, createSupabaseInstance } from './supabase.js';
 
 const WORKSPACE_KEY = 'rrc_svelte_workspace_v6';
 const LOCAL_USERS_KEY = 'rrc_studio_users_v1';
@@ -190,7 +185,6 @@ function createAppStore() {
 
   let cloud = $state({
     configured: false,
-    fromEnv: false,
     connected: false,
     saving: false,
     onlineActors: [],
@@ -205,7 +199,6 @@ function createAppStore() {
     membersModalOpen: false,
     themeStudioOpen: false,
     columnModal: { open: false, colId: null },
-    cloudModalOpen: false,
     activityModalOpen: false
   });
 
@@ -312,9 +305,7 @@ function createAppStore() {
   // Supabase Cloud & Realtime
   // =========================================================================
   function initCloudClient() {
-    const cfg = getEffectiveSupabaseConfig();
-    cloud.configured = Boolean(cfg.url && cfg.anonKey);
-    cloud.fromEnv = cfg.fromEnv;
+    cloud.configured = isSupabaseConfigured();
     cloud.lastError = '';
     sbClient = createSupabaseInstance();
     return Boolean(sbClient);
@@ -927,26 +918,6 @@ function createAppStore() {
     addToast('ลบธีมแล้ว');
   }
 
-  async function saveCloudSettings(url, anonKey) {
-    saveCloudOverride(url, anonKey);
-    initCloudClient();
-    ui.cloudModalOpen = false;
-    if (cloud.configured) {
-      addToast('บันทึกค่า Supabase แล้ว — กรุณาเข้าสู่ระบบบัญชี Cloud 🟢');
-      if (currentUser && !currentUser.isCloud) await logout();
-    } else {
-      addToast('สลับกลับเป็นโหมด Local แล้ว');
-    }
-  }
-
-  async function disconnectCloud() {
-    clearCloudOverride();
-    initCloudClient();
-    ui.cloudModalOpen = false;
-    addToast('ตัดการเชื่อมต่อ Supabase Cloud Override แล้ว');
-    if (currentUser?.isCloud && !cloud.configured) await logout();
-  }
-
   function resetActiveBoardToDefault() {
     if (!activeBoard) return;
     const def = createDefaultMainBoard();
@@ -1060,8 +1031,6 @@ function createAppStore() {
     saveCustomTheme,
     deleteCustomTheme,
 
-    saveCloudSettings,
-    disconnectCloud,
     resetActiveBoardToDefault,
     clearActiveBoardCards,
     importBoardData

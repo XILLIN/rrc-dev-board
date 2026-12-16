@@ -79,19 +79,8 @@
       </div>
       <div>
         <h1 class="auth-title">Reruncommu Studio</h1>
-        <p class="auth-subtitle">Svelte 5 · Liquid Glass Post-it Workspace · หลายบอร์ด · สร้างธีมเอง</p>
+        <p class="auth-subtitle">Post-it Workspace สำหรับทีม · หลายบอร์ด · สร้างธีมเองได้</p>
       </div>
-    </div>
-
-    <div class="auth-cloud-banner">
-      <span>
-        {#if store.cloud.configured}
-          🟢 เชื่อมต่อ Supabase Cloud แล้ว {store.cloud.fromEnv ? '(.env)' : ''}
-        {:else}
-          💾 โหมดบัญชีในเครื่อง (Local) — หรือต่อ Supabase (.env)
-        {/if}
-      </span>
-      <button type="button" class="btn-link" onclick={() => (store.ui.cloudModalOpen = true)}>☁️ ตั้งค่า Cloud</button>
     </div>
 
     <div class="auth-tabs" role="tablist">

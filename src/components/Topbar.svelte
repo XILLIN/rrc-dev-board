@@ -87,13 +87,10 @@
           {store.activeBoard?.title || 'Untitled Board'}
         </h1>
 
-        <button
-          type="button"
+        <span
           class="sync-pill"
           class:sync-live={store.currentUser?.isCloud && store.cloud.connected && !store.cloud.lastError}
           class:sync-error={Boolean(store.cloud.lastError)}
-          onclick={() => (store.ui.cloudModalOpen = true)}
-          title="สถานะการซิงค์ Cloud (คลิกเพื่อตั้งค่า)"
         >
           {#if store.currentUser?.isCloud && store.cloud.configured}
             {#if store.cloud.lastError}
@@ -106,9 +103,9 @@
               ⏳ กำลังเชื่อม...
             {/if}
           {:else}
-            💾 Local (ต่อ Cloud)
+            💾 โหมด Local
           {/if}
-        </button>
+        </span>
 
         {#if store.currentUser?.isCloud && store.cloud.connected && store.cloud.onlineActors.length > 0}
           <span class="presence-pill">
@@ -167,9 +164,6 @@
           </button>
           <button class="dropdown-item" onclick={() => { menuOpen = false; store.ui.activityModalOpen = true; }}>
             📜 ประวัติการอัปเดตบอร์ด
-          </button>
-          <button class="dropdown-item" onclick={() => { menuOpen = false; store.ui.cloudModalOpen = true; }}>
-            ☁️ ตั้งค่า Supabase Cloud (.env)
           </button>
           <div class="dropdown-divider"></div>
           <button class="dropdown-item" onclick={exportJson}>💾 ส่งออกบอร์ดเป็น JSON</button>

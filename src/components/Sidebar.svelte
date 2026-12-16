@@ -89,9 +89,6 @@
     <button type="button" class="sidebar-nav-btn" onclick={() => { store.mobileSidebarOpen = false; store.ui.activityModalOpen = true; }}>
       <span>📜</span> ประวัติอัปเดตบอร์ด
     </button>
-    <button type="button" class="sidebar-nav-btn" onclick={() => { store.mobileSidebarOpen = false; store.ui.cloudModalOpen = true; }}>
-      <span>☁️</span> ตั้งค่า Supabase (.env)
-    </button>
   </div>
 
   <div class="sidebar-footer">
