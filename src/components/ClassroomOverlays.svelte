@@ -124,10 +124,18 @@
   <div class="code-projection-overlay" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) store.ui.codeOverlayOpen = false; }}>
     <div class="code-projection-card liquid-glass-strong" role="dialog" aria-modal="true" aria-label="รหัสและ QR Code เข้าร่วมห้องเรียน">
       <div class="code-projection-header">
-        <span class="role-badge-instructor">
-          <Icon name="qrCode" size={14} />
-          <span>สแกนหรือกรอกรหัสเพื่อเข้าห้องเรียน</span>
-        </span>
+        <div class="code-projection-brand">
+          <div class="code-projection-title-row">
+            <h2 class="code-projection-title">{store.activeBoard.title}</h2>
+            <span class="code-live-count tabular-nums">
+              <span class="status-dot live"></span>
+              <span>เข้าร่วมแล้ว {store.activeBoardMembers.length} คน</span>
+            </span>
+          </div>
+          {#if store.activeBoard.subtitle}
+            <p class="code-projection-sub">{store.activeBoard.subtitle}</p>
+          {/if}
+        </div>
         <button
           type="button"
           class="icon-btn"
@@ -139,31 +147,22 @@
         </button>
       </div>
 
-      <div class="code-projection-heading">
-        <h2 class="code-projection-title">{store.activeBoard.title}</h2>
-        {#if store.activeBoard.subtitle}
-          <p class="code-projection-sub">{store.activeBoard.subtitle}</p>
-        {/if}
-      </div>
-
       <div class="code-qr-layout">
         {#if qrDataUrl}
           <div class="qr-frame">
             <img src={qrDataUrl} alt="QR Code สำหรับเข้าร่วมห้องเรียน {store.activeBoard.inviteCode}" class="qr-image" />
-            <span class="qr-caption">สแกนด้วยกล้องมือถือ / iPad</span>
+            <span class="qr-caption">สแกนด้วยกล้องมือถือหรือ iPad</span>
           </div>
         {/if}
 
         <div class="code-right-panel">
-          <div class="code-right-label">รหัสเข้าห้อง (Invite Code)</div>
+          <div class="code-right-label">หรือกรอกรหัสเข้าห้องเรียน</div>
           <div class="code-projection-code" aria-label="รหัสห้องเรียน {store.activeBoard.inviteCode}">
             {store.activeBoard.inviteCode || '—'}
           </div>
-          <div class="code-projection-meta tabular-nums">
-            <span>เข้าร่วมแล้ว <strong>{store.activeBoardMembers.length}</strong> คน</span>
-            <span>·</span>
-            <span>เปิด GlassBoard แล้วกด <strong>เข้าร่วมด้วยรหัสห้อง</strong></span>
-          </div>
+          <p class="code-step-hint">
+            เปิด <strong>GlassBoard</strong> แล้วเลือก <strong>เข้าร่วมด้วยรหัสห้อง</strong>
+          </p>
           <div class="code-projection-actions">
             <button type="button" class="btn btn-primary" onclick={copyInviteCode}>
               <Icon name="copy" size={15} />
