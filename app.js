@@ -1,9 +1,12 @@
 (function () {
   "use strict";
 
-  const STORAGE_KEY = "rrc_postit_board_v4";
-  const SYNC_PREFS_KEY = "rrc_supabase_sync_prefs_v1";
+  const WORKSPACE_KEY = "rrc_studio_workspace_v5";
+  const LOCAL_USERS_KEY = "rrc_studio_users_v1";
+  const LOCAL_SESSION_KEY = "rrc_studio_session_v1";
+  const CLOUD_CFG_KEY = "rrc_studio_cloud_cfg_v1";
   const CLIENT_SESSION_ID = "cli-" + Math.random().toString(36).slice(2, 10);
+
   const NOTE_COLORS = [
     { id: "yellow", label: "เหลือง" },
     { id: "pink", label: "ชมพู" },
@@ -19,180 +22,259 @@
     moomin: { label: "Moomin · 3D/Model", short: "Moomin", icon: "🧊", cls: "owner-moomin" }
   };
 
-  const BOARDS = window.RRC_BOARDS_META || [
-    { id: "all", name: "ภาพรวมทั้งหมด", shortName: "ทั้งหมด", icon: "🌐", accent: "#2563eb", roleSummary: "" },
-    { id: "por", name: "บอร์ด Por — UX / UI", shortName: "Por (UX/UI)", icon: "🎨", accent: "#ec4899", roleSummary: "" },
-    { id: "syn", name: "บอร์ด Syn — Backend & SQL", shortName: "Syn (Backend/SQL)", icon: "⚙️", accent: "#0ea5e9", roleSummary: "" },
-    { id: "moomin", name: "บอร์ด Moomin — 3D Asset & Model", shortName: "Moomin (3D/Model)", icon: "🧊", accent: "#ea580c", roleSummary: "" },
-    { id: "coop", name: "งานร่วม (Team)", shortName: "งานร่วม (Team)", icon: "🤝", accent: "#8b5cf6", roleSummary: "" }
-  ];
+  const ROLE_TABS = window.RRC_BOARDS_META || [];
+  const BUILTIN_THEMES = window.RRC_BUILTIN_THEMES || [];
+  const THEME_ENGINE = window.RRC_THEME_ENGINE;
 
-  // State
-  let state = loadState();
-  let filters = {
-    query: "",
-    category: "all",
-    color: "all"
+  const QUICK_DEMO_ACCOUNTS = {
+    por: { id: "local-por", email: "por@rrc.local", displayName: "Por", roleTag: "UX/UI", avatarEmoji: "🎨", avatarColor: "#ec4899" },
+    syn: { id: "local-syn", email: "syn@rrc.local", displayName: "Syn", roleTag: "Backend/SQL", avatarEmoji: "⚙️", avatarColor: "#0ea5e9" },
+    moomin: { id: "local-moomin", email: "moomin@rrc.local", displayName: "Moomin", roleTag: "3D/Model", avatarEmoji: "🧊", avatarColor: "#ea580c" }
   };
 
-  // Drag & Composer state
+  // =========================================================================
+  // Application State
+  // =========================================================================
+  let currentUser = null; // { id, email, displayName, roleTag, avatarEmoji, avatarColor, isCloud }
+  let workspace = loadLocalWorkspace();
+  let cloudCfg = loadCloudCfg();
+
+  let sbClient = null;
+  let sbChannel = null;
+  let cloudState = {
+    configured: false,
+    connected: false,
+    saving: false,
+    onlineActors: [],
+    lastError: ""
+  };
+
+  let filters = { query: "", category: "all", color: "all" };
   let draggedCardId = null;
   let openComposerColId = null;
   let composerSelectedColor = "yellow";
 
-  // Supabase Realtime Sync state
-  let syncPrefs = loadSyncPrefs();
-  let sbClient = null;
-  let sbChannel = null;
-  let remoteSync = {
-    configured: false,
-    connected: false,
-    pinRequired: false,
-    pinVerified: false,
-    version: 0,
-    saving: false,
-    onlineActors: [],
-    activities: [],
-    lastError: ""
-  };
+  let modalState = { cardId: null, view: "read", color: "yellow", pinned: false, checklist: [] };
+  let themeBuilderState = { pattern: "dots", tone: "dark", originalThemeId: "studio" };
+  let regSelectedRole = { roleTag: "UX/UI", avatarEmoji: "🎨", avatarColor: "#ec4899" };
 
-  // Modal state
-  let modalState = {
-    cardId: null,
-    view: "read", // "read" | "edit" | "create"
-    color: "yellow",
-    pinned: false,
-    checklist: []
-  };
-
-  // DOM Elements
+  // =========================================================================
+  // DOM References
+  // =========================================================================
+  const $ = (id) => document.getElementById(id);
   const els = {
-    body: document.body,
-    boardTitle: document.getElementById("boardTitle"),
-    boardSubtitle: document.getElementById("boardSubtitle"),
-    saveStatus: document.getElementById("saveStatus"),
-    presencePill: document.getElementById("presencePill"),
-    progressLabel: document.getElementById("progressLabel"),
-    progressText: document.getElementById("progressText"),
-    progressFill: document.getElementById("progressFill"),
-    themeBtns: document.querySelectorAll("[data-theme-choice]"),
-    openNewCardBtn: document.getElementById("openNewCardBtn"),
-    openActivityBtn: document.getElementById("openActivityBtn"),
-    openSyncModalBtn: document.getElementById("openSyncModalBtn"),
-    toolsDropdown: document.getElementById("toolsDropdown"),
-    toolsMenuBtn: document.getElementById("toolsMenuBtn"),
-    exportJsonBtn: document.getElementById("exportJsonBtn"),
-    importJsonBtn: document.getElementById("importJsonBtn"),
-    importFileInput: document.getElementById("importFileInput"),
-    resetDefaultBtn: document.getElementById("resetDefaultBtn"),
-    clearBoardBtn: document.getElementById("clearBoardBtn"),
+    // Auth Screen
+    authScreen: $("authScreen"),
+    authCloudText: $("authCloudText"),
+    authOpenCloudBtn: $("authOpenCloudBtn"),
+    authErrorBox: $("authErrorBox"),
+    loginForm: $("loginForm"),
+    loginEmailInput: $("loginEmailInput"),
+    loginPassInput: $("loginPassInput"),
+    loginSubmitBtn: $("loginSubmitBtn"),
+    quickDemoBox: $("quickDemoBox"),
+    registerForm: $("registerForm"),
+    regNameInput: $("regNameInput"),
+    regRolePresets: $("regRolePresets"),
+    regEmailInput: $("regEmailInput"),
+    regPassInput: $("regPassInput"),
+    regSubmitBtn: $("regSubmitBtn"),
 
-    boardTabs: document.getElementById("boardTabs"),
-    boardRoleBanner: document.getElementById("boardRoleBanner"),
+    // App Shell & Sidebar
+    appShell: $("appShell"),
+    sidebarOverlay: $("sidebarOverlay"),
+    appSidebar: $("appSidebar"),
+    sidebarToggleBtn: $("sidebarToggleBtn"),
+    sidebarCloseBtn: $("sidebarCloseBtn"),
+    userAvatarEl: $("userAvatarEl"),
+    userDisplayName: $("userDisplayName"),
+    userRoleTag: $("userRoleTag"),
+    userModeLabel: $("userModeLabel"),
+    sidebarBoardList: $("sidebarBoardList"),
+    sidebarQuickAddBoard: $("sidebarQuickAddBoard"),
+    openCreateBoardBtn: $("openCreateBoardBtn"),
+    openJoinBoardBtn: $("openJoinBoardBtn"),
+    sidebarThemeStudioBtn: $("sidebarThemeStudioBtn"),
+    sidebarMembersBtn: $("sidebarMembersBtn"),
+    sidebarActivityBtn: $("sidebarActivityBtn"),
+    sidebarCloudBtn: $("sidebarCloudBtn"),
+    logoutBtn: $("logoutBtn"),
 
-    searchInput: document.getElementById("searchInput"),
-    categoryFilters: document.getElementById("categoryFilters"),
-    colorFilters: document.getElementById("colorFilters"),
-    compactToggleBtn: document.getElementById("compactToggleBtn"),
-    clearFiltersBtn: document.getElementById("clearFiltersBtn"),
-    boardColumns: document.getElementById("boardColumns"),
+    // Topbar & Board Area
+    activeBoardIconBtn: $("activeBoardIconBtn"),
+    boardTitle: $("boardTitle"),
+    boardSubtitle: $("boardSubtitle"),
+    saveStatus: $("saveStatus"),
+    presencePill: $("presencePill"),
+    progressLabel: $("progressLabel"),
+    progressText: $("progressText"),
+    progressFill: $("progressFill"),
+    topThemeStudioBtn: $("topThemeStudioBtn"),
+    topShareBtn: $("topShareBtn"),
+    openNewCardBtn: $("openNewCardBtn"),
+    toolsDropdown: $("toolsDropdown"),
+    toolsMenuBtn: $("toolsMenuBtn"),
+    editCurrentBoardBtn: $("editCurrentBoardBtn"),
+    openActivityBtn: $("openActivityBtn"),
+    openSyncModalBtn: $("openSyncModalBtn"),
+    exportJsonBtn: $("exportJsonBtn"),
+    importJsonBtn: $("importJsonBtn"),
+    importFileInput: $("importFileInput"),
+    resetDefaultBtn: $("resetDefaultBtn"),
+    clearBoardBtn: $("clearBoardBtn"),
 
-    // Card Modal (Reader + Editor)
-    cardModalBackdrop: document.getElementById("cardModalBackdrop"),
-    cardModal: document.getElementById("cardModal"),
-    modalHeading: document.getElementById("modalHeading"),
-    modalColorPicker: document.getElementById("modalColorPicker"),
-    modalModeToggleBtn: document.getElementById("modalModeToggleBtn"),
-    modalPinBtn: document.getElementById("modalPinBtn"),
-    modalDuplicateBtn: document.getElementById("modalDuplicateBtn"),
-    modalCloseBtn: document.getElementById("modalCloseBtn"),
+    roleSwitcherBar: $("roleSwitcherBar"),
+    boardTabs: $("boardTabs"),
+    boardRoleBanner: $("boardRoleBanner"),
+    searchInput: $("searchInput"),
+    categoryFilters: $("categoryFilters"),
+    colorFilters: $("colorFilters"),
+    compactToggleBtn: $("compactToggleBtn"),
+    clearFiltersBtn: $("clearFiltersBtn"),
+    boardColumns: $("boardColumns"),
 
-    // Reader View
-    cardDetailView: document.getElementById("cardDetailView"),
-    detailMetaStrip: document.getElementById("detailMetaStrip"),
-    detailTitle: document.getElementById("detailTitle"),
-    detailResourceRow: document.getElementById("detailResourceRow"),
-    detailRolesGrid: document.getElementById("detailRolesGrid"),
-    detailDescription: document.getElementById("detailDescription"),
-    detailSpecsGrid: document.getElementById("detailSpecsGrid"),
-    detailChecklistBox: document.getElementById("detailChecklistBox"),
-    detailChecklistSummary: document.getElementById("detailChecklistSummary"),
-    detailChecklistFill: document.getElementById("detailChecklistFill"),
-    detailChecklistItems: document.getElementById("detailChecklistItems"),
-    detailQuickMoveSelect: document.getElementById("detailQuickMoveSelect"),
-    detailEditBtn: document.getElementById("detailEditBtn"),
-    detailCloseBtn: document.getElementById("detailCloseBtn"),
+    // Card Modal
+    cardModalBackdrop: $("cardModalBackdrop"),
+    cardModal: $("cardModal"),
+    modalHeading: $("modalHeading"),
+    modalColorPicker: $("modalColorPicker"),
+    modalModeToggleBtn: $("modalModeToggleBtn"),
+    modalPinBtn: $("modalPinBtn"),
+    modalDuplicateBtn: $("modalDuplicateBtn"),
+    modalCloseBtn: $("modalCloseBtn"),
+    cardDetailView: $("cardDetailView"),
+    detailMetaStrip: $("detailMetaStrip"),
+    detailTitle: $("detailTitle"),
+    detailResourceRow: $("detailResourceRow"),
+    detailRolesGrid: $("detailRolesGrid"),
+    detailDescription: $("detailDescription"),
+    detailSpecsGrid: $("detailSpecsGrid"),
+    detailChecklistSummary: $("detailChecklistSummary"),
+    detailChecklistFill: $("detailChecklistFill"),
+    detailChecklistItems: $("detailChecklistItems"),
+    detailQuickMoveSelect: $("detailQuickMoveSelect"),
+    detailEditBtn: $("detailEditBtn"),
+    detailCloseBtn: $("detailCloseBtn"),
+    cardForm: $("cardForm"),
+    modalCancelBtn: $("modalCancelBtn"),
+    modalDeleteBtn: $("modalDeleteBtn"),
+    cardIdInput: $("cardIdInput"),
+    cardTitleInput: $("cardTitleInput"),
+    cardOwnerCheckboxes: $("cardOwnerCheckboxes"),
+    cardColumnSelect: $("cardColumnSelect"),
+    cardCategoryInput: $("cardCategoryInput"),
+    categoryDatalist: $("categoryDatalist"),
+    cardResourceInput: $("cardResourceInput"),
+    cardPrioritySelect: $("cardPrioritySelect"),
+    cardDateInput: $("cardDateInput"),
+    cardPorRoleInput: $("cardPorRoleInput"),
+    cardSynRoleInput: $("cardSynRoleInput"),
+    cardMoominRoleInput: $("cardMoominRoleInput"),
+    cardCommandsInput: $("cardCommandsInput"),
+    cardDatabaseInput: $("cardDatabaseInput"),
+    cardPerfInput: $("cardPerfInput"),
+    cardExportsInput: $("cardExportsInput"),
+    cardDescInput: $("cardDescInput"),
+    modalChecklistSummary: $("modalChecklistSummary"),
+    modalChecklistFill: $("modalChecklistFill"),
+    modalChecklistItems: $("modalChecklistItems"),
+    newChecklistInput: $("newChecklistInput"),
+    addChecklistBtn: $("addChecklistBtn"),
 
-    // Edit Form
-    cardForm: document.getElementById("cardForm"),
-    modalCancelBtn: document.getElementById("modalCancelBtn"),
-    modalDeleteBtn: document.getElementById("modalDeleteBtn"),
-    cardIdInput: document.getElementById("cardIdInput"),
-    cardTitleInput: document.getElementById("cardTitleInput"),
-    cardOwnerCheckboxes: document.getElementById("cardOwnerCheckboxes"),
-    cardColumnSelect: document.getElementById("cardColumnSelect"),
-    cardCategoryInput: document.getElementById("cardCategoryInput"),
-    categoryDatalist: document.getElementById("categoryDatalist"),
-    cardResourceInput: document.getElementById("cardResourceInput"),
-    cardPrioritySelect: document.getElementById("cardPrioritySelect"),
-    cardDateInput: document.getElementById("cardDateInput"),
-    cardPorRoleInput: document.getElementById("cardPorRoleInput"),
-    cardSynRoleInput: document.getElementById("cardSynRoleInput"),
-    cardMoominRoleInput: document.getElementById("cardMoominRoleInput"),
-    cardCommandsInput: document.getElementById("cardCommandsInput"),
-    cardDatabaseInput: document.getElementById("cardDatabaseInput"),
-    cardPerfInput: document.getElementById("cardPerfInput"),
-    cardExportsInput: document.getElementById("cardExportsInput"),
-    cardDescInput: document.getElementById("cardDescInput"),
-    modalChecklistSummary: document.getElementById("modalChecklistSummary"),
-    modalChecklistFill: document.getElementById("modalChecklistFill"),
-    modalChecklistItems: document.getElementById("modalChecklistItems"),
-    newChecklistInput: document.getElementById("newChecklistInput"),
-    addChecklistBtn: document.getElementById("addChecklistBtn"),
+    // Board Create/Edit Modal
+    boardModalBackdrop: $("boardModalBackdrop"),
+    boardModalTitle: $("boardModalTitle"),
+    boardModalClose: $("boardModalClose"),
+    boardCancelBtn: $("boardCancelBtn"),
+    boardForm: $("boardForm"),
+    editBoardIdInput: $("editBoardIdInput"),
+    newBoardTitleInput: $("newBoardTitleInput"),
+    newBoardSubtitleInput: $("newBoardSubtitleInput"),
+    boardEmojiPicker: $("boardEmojiPicker"),
+    newBoardIconInput: $("newBoardIconInput"),
+    boardTemplateField: $("boardTemplateField"),
+    newBoardTemplateSelect: $("newBoardTemplateSelect"),
+    newBoardThemeSelect: $("newBoardThemeSelect"),
+    newBoardRoleTabsInput: $("newBoardRoleTabsInput"),
+    deleteBoardBtn: $("deleteBoardBtn"),
+
+    // Join Board Modal
+    joinBoardBackdrop: $("joinBoardBackdrop"),
+    joinBoardClose: $("joinBoardClose"),
+    joinBoardCancel: $("joinBoardCancel"),
+    joinBoardForm: $("joinBoardForm"),
+    joinCodeInput: $("joinCodeInput"),
+
+    // Members Modal
+    membersModalBackdrop: $("membersModalBackdrop"),
+    membersModalClose: $("membersModalClose"),
+    shareInviteCodeText: $("shareInviteCodeText"),
+    copyInviteCodeBtn: $("copyInviteCodeBtn"),
+    membersList: $("membersList"),
+
+    // Theme Studio Drawer
+    themeStudioBackdrop: $("themeStudioBackdrop"),
+    themeStudioClose: $("themeStudioClose"),
+    themeSwatchGrid: $("themeSwatchGrid"),
+    customThemeForm: $("customThemeForm"),
+    ctIdInput: $("ctIdInput"),
+    ctNameInput: $("ctNameInput"),
+    ctEmojiInput: $("ctEmojiInput"),
+    ctBg1Input: $("ctBg1Input"),
+    ctBg2Input: $("ctBg2Input"),
+    ctAccentInput: $("ctAccentInput"),
+    ctColBgInput: $("ctColBgInput"),
+    ctColAlphaInput: $("ctColAlphaInput"),
+    ctAlphaVal: $("ctAlphaVal"),
+    ctPatternPills: $("ctPatternPills"),
+    ctTonePills: $("ctTonePills"),
+    ctResetPreviewBtn: $("ctResetPreviewBtn"),
 
     // Column Modal
-    columnModalBackdrop: document.getElementById("columnModalBackdrop"),
-    columnModalTitle: document.getElementById("columnModalTitle"),
-    columnModalClose: document.getElementById("columnModalClose"),
-    columnCancelBtn: document.getElementById("columnCancelBtn"),
-    columnForm: document.getElementById("columnForm"),
-    columnIdInput: document.getElementById("columnIdInput"),
-    columnTitleInput: document.getElementById("columnTitleInput"),
-    columnEmojiInput: document.getElementById("columnEmojiInput"),
-    columnAccentInput: document.getElementById("columnAccentInput"),
+    columnModalBackdrop: $("columnModalBackdrop"),
+    columnModalTitle: $("columnModalTitle"),
+    columnModalClose: $("columnModalClose"),
+    columnCancelBtn: $("columnCancelBtn"),
+    columnForm: $("columnForm"),
+    columnIdInput: $("columnIdInput"),
+    columnTitleInput: $("columnTitleInput"),
+    columnEmojiInput: $("columnEmojiInput"),
+    columnAccentInput: $("columnAccentInput"),
 
-    // Sync Modal
-    syncModalBackdrop: document.getElementById("syncModalBackdrop"),
-    syncModalClose: document.getElementById("syncModalClose"),
-    syncCancelBtn: document.getElementById("syncCancelBtn"),
-    syncStatusBox: document.getElementById("syncStatusBox"),
-    syncForm: document.getElementById("syncForm"),
-    identityPills: document.getElementById("identityPills"),
-    syncActorInput: document.getElementById("syncActorInput"),
-    syncPinInput: document.getElementById("syncPinInput"),
-    syncConnDetails: document.getElementById("syncConnDetails"),
-    syncUrlInput: document.getElementById("syncUrlInput"),
-    syncKeyInput: document.getElementById("syncKeyInput"),
-    syncBoardIdInput: document.getElementById("syncBoardIdInput"),
-    syncForcePushBtn: document.getElementById("syncForcePushBtn"),
+    // Sync Cloud Modal
+    syncModalBackdrop: $("syncModalBackdrop"),
+    syncModalClose: $("syncModalClose"),
+    syncCancelBtn: $("syncCancelBtn"),
+    syncStatusBox: $("syncStatusBox"),
+    syncForm: $("syncForm"),
+    syncUrlInput: $("syncUrlInput"),
+    syncKeyInput: $("syncKeyInput"),
+    syncDisconnectBtn: $("syncDisconnectBtn"),
 
     // Activity Modal
-    activityModalBackdrop: document.getElementById("activityModalBackdrop"),
-    activityModalClose: document.getElementById("activityModalClose"),
-    activityList: document.getElementById("activityList"),
+    activityModalBackdrop: $("activityModalBackdrop"),
+    activityModalClose: $("activityModalClose"),
+    activityList: $("activityList"),
 
-    toastContainer: document.getElementById("toastContainer")
+    toastContainer: $("toastContainer")
   };
 
   // =========================================================================
-  // Helpers
+  // Utilities
   // =========================================================================
   function deepClone(obj) {
     return JSON.parse(JSON.stringify(obj));
   }
 
   function uid(prefix) {
-    return prefix + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
+    return prefix + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
+  }
+
+  function generateInviteCode() {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let code = "RRC-";
+    for (let i = 0; i < 4; i++) code += chars[Math.floor(Math.random() * chars.length)];
+    return code;
   }
 
   function todayIso() {
@@ -221,6 +303,662 @@
     return `${parseInt(parts[2], 10)} ${months[parseInt(parts[1], 10) - 1] || parts[1]}`;
   }
 
+  function formatRelativeTime(isoStr) {
+    if (!isoStr) return "";
+    const diffSec = Math.max(0, Math.floor((Date.now() - new Date(isoStr).getTime()) / 1000));
+    if (diffSec < 15) return "เมื่อสักครู่";
+    if (diffSec < 60) return `${diffSec} วิที่แล้ว`;
+    const mins = Math.floor(diffSec / 60);
+    if (mins < 60) return `${mins} นาทีที่แล้ว`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs} ชม.ที่แล้ว`;
+    return `${Math.floor(hrs / 24)} วันที่แล้ว`;
+  }
+
+  function hashPasswordLocal(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return "h-" + (h >>> 0).toString(16);
+  }
+
+  function showToast(message) {
+    const toast = document.createElement("div");
+    toast.className = "toast";
+    toast.textContent = message;
+    els.toastContainer.appendChild(toast);
+    setTimeout(() => {
+      toast.style.opacity = "0";
+      toast.style.transform = "translateY(8px)";
+      toast.style.transition = "all 0.2s ease";
+      setTimeout(() => toast.remove(), 220);
+    }, 2600);
+  }
+
+  // =========================================================================
+  // Default Workspace & Persistence
+  // =========================================================================
+  function createDefaultMainBoard() {
+    const def = deepClone(window.RRC_DEFAULT_BOARD);
+    return {
+      id: "rrc-main",
+      title: def.boardTitle || "Reruncommu Dev Board",
+      subtitle: def.boardSubtitle || "บอร์ด Post-it เจาะลึกครบ 13 หมวด",
+      icon: "📌",
+      inviteCode: "RRC-MAIN",
+      themeId: "studio",
+      useRoleTabs: true,
+      ownerId: "local-por",
+      version: 1,
+      columns: def.columns,
+      cards: def.cards,
+      members: [
+        { userId: "local-por", displayName: "Por", role: "owner", roleTag: "UX/UI", avatarEmoji: "🎨" },
+        { userId: "local-syn", displayName: "Syn", role: "editor", roleTag: "Backend/SQL", avatarEmoji: "⚙️" },
+        { userId: "local-moomin", displayName: "Moomin", role: "editor", roleTag: "3D/Model", avatarEmoji: "🧊" }
+      ],
+      activities: [
+        { actor: "📌 System", action: "โหลดข้อมูลครบ 53 ระบบจาก 13 หมวด Workspace", created_at: new Date().toISOString() }
+      ]
+    };
+  }
+
+  function loadLocalWorkspace() {
+    try {
+      const raw = localStorage.getItem(WORKSPACE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.boards) && parsed.boards.length > 0) {
+          if (!Array.isArray(parsed.customThemes)) parsed.customThemes = [];
+          return parsed;
+        }
+      }
+    } catch (e) {}
+
+    return {
+      activeBoardId: "rrc-main",
+      activeRoleTab: "all",
+      compactMode: false,
+      sidebarCollapsed: false,
+      customThemes: [],
+      boards: [createDefaultMainBoard()]
+    };
+  }
+
+  function saveLocalWorkspace() {
+    try {
+      localStorage.setItem(WORKSPACE_KEY, JSON.stringify(workspace));
+    } catch (e) {}
+  }
+
+  function getActiveBoard() {
+    let b = workspace.boards.find((x) => x.id === workspace.activeBoardId);
+    if (!b && workspace.boards.length > 0) {
+      b = workspace.boards[0];
+      workspace.activeBoardId = b.id;
+    }
+    return b;
+  }
+
+  function loadCloudCfg() {
+    try {
+      const raw = localStorage.getItem(CLOUD_CFG_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (e) {}
+    return { url: "", anonKey: "" };
+  }
+
+  function getEffectiveCloudConfig() {
+    const fileCfg = window.RRC_SUPABASE_CONFIG || {};
+    return {
+      url: (cloudCfg.url || fileCfg.url || "").trim().replace(/\/+$/, ""),
+      anonKey: (cloudCfg.anonKey || fileCfg.anonKey || "").trim()
+    };
+  }
+
+  function isCloudConfigured() {
+    const c = getEffectiveCloudConfig();
+    return !!(c.url && c.anonKey);
+  }
+
+  // =========================================================================
+  // Theme Management
+  // =========================================================================
+  function getAllThemes() {
+    return [...BUILTIN_THEMES, ...(workspace.customThemes || [])];
+  }
+
+  function getThemeById(themeId) {
+    return getAllThemes().find((t) => t.id === themeId) || BUILTIN_THEMES[0];
+  }
+
+  function applyActiveBoardTheme() {
+    const board = getActiveBoard();
+    const theme = getThemeById(board ? board.themeId : "studio");
+    if (theme && THEME_ENGINE) {
+      THEME_ENGINE.applyThemeConfig(theme.config, theme.id);
+    }
+  }
+
+  function populateThemeSelect(selectEl, selectedId) {
+    const all = getAllThemes();
+    selectEl.innerHTML = all
+      .map((t) => `<option value="${escapeHtml(t.id)}" ${t.id === selectedId ? "selected" : ""}>${escapeHtml(t.emoji || "🎨")} ${escapeHtml(t.name)}${t.builtin ? "" : " (กำหนดเอง)"}</option>`)
+      .join("");
+  }
+
+  // =========================================================================
+  // Authentication (Local Accounts + Supabase Auth)
+  // =========================================================================
+  function loadLocalUsers() {
+    try {
+      const raw = localStorage.getItem(LOCAL_USERS_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (e) {}
+    return [];
+  }
+
+  function saveLocalUsers(users) {
+    try {
+      localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(users));
+    } catch (e) {}
+  }
+
+  function setAuthError(msg) {
+    if (!msg) {
+      els.authErrorBox.classList.add("hidden");
+      els.authErrorBox.textContent = "";
+    } else {
+      els.authErrorBox.textContent = msg;
+      els.authErrorBox.classList.remove("hidden");
+    }
+  }
+
+  function updateAuthCloudBanner() {
+    if (isCloudConfigured()) {
+      els.authCloudText.textContent = "🟢 เชื่อมต่อ Supabase Cloud แล้ว — สมัคร/ล็อกอินเพื่อซิงค์กับทีมแบบ Real-time";
+      els.quickDemoBox.classList.add("hidden");
+    } else {
+      els.authCloudText.textContent = "💾 โหมดบัญชีในเครื่อง (Local) — หรือเชื่อมต่อ Supabase เพื่อซิงค์ข้ามเครื่อง";
+      els.quickDemoBox.classList.remove("hidden");
+    }
+  }
+
+  function showAuthScreen() {
+    els.appShell.classList.add("hidden");
+    els.authScreen.classList.remove("hidden");
+    els.loginForm.reset();
+    els.registerForm.reset();
+    document.querySelectorAll("[data-auth-tab]").forEach((b) => b.classList.toggle("active", b.dataset.authTab === "login"));
+    els.loginForm.classList.remove("hidden");
+    els.registerForm.classList.add("hidden");
+    updateAuthCloudBanner();
+    setAuthError("");
+    THEME_ENGINE.applyThemeConfig(BUILTIN_THEMES[0].config, "studio");
+  }
+
+  async function enterWorkspaceWithUser(user) {
+    currentUser = user;
+    els.authScreen.classList.add("hidden");
+    els.appShell.classList.remove("hidden");
+
+    // Ensure user appears in local main board members
+    const active = getActiveBoard();
+    if (active && !user.isCloud) {
+      if (!Array.isArray(active.members)) active.members = [];
+      if (!active.members.some((m) => m.userId === user.id)) {
+        active.members.push({
+          userId: user.id,
+          displayName: user.displayName,
+          role: "editor",
+          roleTag: user.roleTag,
+          avatarEmoji: user.avatarEmoji
+        });
+        saveLocalWorkspace();
+      }
+    }
+
+    if (user.isCloud && sbClient) {
+      await loadCloudWorkspaceForUser();
+    }
+
+    renderAll();
+    updateSyncBadgeUI();
+  }
+
+  async function handleLocalQuickLogin(presetKey) {
+    const preset = QUICK_DEMO_ACCOUNTS[presetKey];
+    if (!preset) return;
+    const sessionUser = { ...preset, isCloud: false };
+    localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(sessionUser));
+    await enterWorkspaceWithUser(sessionUser);
+    showToast(`ยินดีต้อนรับ ${preset.avatarEmoji} ${preset.displayName}!`);
+  }
+
+  async function handleLoginSubmit(e) {
+    e.preventDefault();
+    setAuthError("");
+    const emailOrUser = els.loginEmailInput.value.trim();
+    const pass = els.loginPassInput.value;
+
+    if (isCloudConfigured() && sbClient) {
+      els.loginSubmitBtn.disabled = true;
+      els.loginSubmitBtn.textContent = "กำลังเข้าสู่ระบบ...";
+      try {
+        const { data, error } = await sbClient.auth.signInWithPassword({ email: emailOrUser, password: pass });
+        if (error) throw error;
+        const user = await hydrateSupabaseProfile(data.user);
+        await enterWorkspaceWithUser(user);
+        showToast(`เข้าสู่ระบบ Cloud สำเร็จ! ยินดีต้อนรับ ${user.displayName} 🟢`);
+      } catch (err) {
+        setAuthError(err && err.message ? err.message : "อีเมลหรือรหัสผ่านไม่ถูกต้อง");
+      } finally {
+        els.loginSubmitBtn.disabled = false;
+        els.loginSubmitBtn.textContent = "🔐 เข้าสู่ระบบ";
+      }
+      return;
+    }
+
+    // Local login
+    const users = loadLocalUsers();
+    const lower = emailOrUser.toLowerCase();
+    const found = users.find((u) => u.email.toLowerCase() === lower || u.displayName.toLowerCase() === lower);
+    if (!found || found.passHash !== hashPasswordLocal(pass)) {
+      setAuthError("ไม่พบบัญชีหรือรหัสผ่านไม่ถูกต้อง (ลองสมัครสมาชิกใหม่ หรือใช้ปุ่มเข้าใช้งานด่วนด้านล่าง)");
+      return;
+    }
+
+    const sessionUser = {
+      id: found.id,
+      email: found.email,
+      displayName: found.displayName,
+      roleTag: found.roleTag,
+      avatarEmoji: found.avatarEmoji,
+      avatarColor: found.avatarColor,
+      isCloud: false
+    };
+    localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(sessionUser));
+    await enterWorkspaceWithUser(sessionUser);
+    showToast(`เข้าสู่ระบบแล้ว — สวัสดี ${sessionUser.avatarEmoji} ${sessionUser.displayName}`);
+  }
+
+  async function handleRegisterSubmit(e) {
+    e.preventDefault();
+    setAuthError("");
+    const displayName = els.regNameInput.value.trim();
+    const email = els.regEmailInput.value.trim();
+    const pass = els.regPassInput.value;
+
+    if (!displayName || !email || pass.length < 6) {
+      setAuthError("กรุณากรอกข้อมูลให้ครบและตั้งรหัสผ่านอย่างน้อย 6 ตัวอักษร");
+      return;
+    }
+
+    if (isCloudConfigured() && sbClient) {
+      els.regSubmitBtn.disabled = true;
+      els.regSubmitBtn.textContent = "กำลังสร้างบัญชี...";
+      try {
+        const { data, error } = await sbClient.auth.signUp({
+          email,
+          password: pass,
+          options: {
+            data: {
+              display_name: displayName,
+              role_tag: regSelectedRole.roleTag,
+              avatar_emoji: regSelectedRole.avatarEmoji,
+              avatar_color: regSelectedRole.avatarColor
+            }
+          }
+        });
+        if (error) throw error;
+        if (!data.session) {
+          setAuthError("สมัครสำเร็จ! กรุณายืนยันอีเมลในกล่องจดหมายของคุณ (หรือปิด Confirm Email ใน Supabase Auth แล้วล็อกอิน)");
+          return;
+        }
+        await sbClient.from("profiles").upsert({
+          id: data.user.id,
+          display_name: displayName,
+          role_tag: regSelectedRole.roleTag,
+          avatar_emoji: regSelectedRole.avatarEmoji,
+          avatar_color: regSelectedRole.avatarColor
+        });
+        const user = await hydrateSupabaseProfile(data.user);
+        await enterWorkspaceWithUser(user);
+        showToast(`สร้างบัญชี Cloud สำเร็จ! ยินดีต้อนรับ ${displayName} ✨`);
+      } catch (err) {
+        setAuthError(err && err.message ? err.message : "สมัครสมาชิกไม่สำเร็จ");
+      } finally {
+        els.regSubmitBtn.disabled = false;
+        els.regSubmitBtn.textContent = "✨ สมัครสมาชิก & เริ่มใช้งาน";
+      }
+      return;
+    }
+
+    // Local registration
+    const users = loadLocalUsers();
+    if (users.some((u) => u.email.toLowerCase() === email.toLowerCase())) {
+      setAuthError("อีเมลนี้ถูกสมัครใช้งานไว้แล้ว กรุณาเข้าสู่ระบบ");
+      return;
+    }
+
+    const newUser = {
+      id: uid("usr"),
+      email,
+      displayName,
+      roleTag: regSelectedRole.roleTag,
+      avatarEmoji: regSelectedRole.avatarEmoji,
+      avatarColor: regSelectedRole.avatarColor,
+      passHash: hashPasswordLocal(pass)
+    };
+    users.push(newUser);
+    saveLocalUsers(users);
+
+    const sessionUser = {
+      id: newUser.id,
+      email: newUser.email,
+      displayName: newUser.displayName,
+      roleTag: newUser.roleTag,
+      avatarEmoji: newUser.avatarEmoji,
+      avatarColor: newUser.avatarColor,
+      isCloud: false
+    };
+    localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(sessionUser));
+    await enterWorkspaceWithUser(sessionUser);
+    showToast(`สมัครสมาชิกสำเร็จ! ยินดีต้อนรับ ${newUser.avatarEmoji} ${newUser.displayName}`);
+  }
+
+  async function handleLogout() {
+    if (sbChannel && sbClient) {
+      try { await sbClient.removeChannel(sbChannel); } catch (e) {}
+      sbChannel = null;
+    }
+    if (currentUser && currentUser.isCloud && sbClient) {
+      try { await sbClient.auth.signOut(); } catch (e) {}
+    }
+    localStorage.removeItem(LOCAL_SESSION_KEY);
+    currentUser = null;
+    cloudState.connected = false;
+    cloudState.onlineActors = [];
+    showAuthScreen();
+    showToast("ออกจากระบบเรียบร้อยแล้ว");
+  }
+
+  // =========================================================================
+  // Supabase Cloud Integration (Auth + Multi-Board + Custom Themes + Realtime)
+  // =========================================================================
+  function initSupabaseClient() {
+    const cfg = getEffectiveCloudConfig();
+    cloudState.configured = !!(cfg.url && cfg.anonKey);
+    cloudState.lastError = "";
+
+    if (!cloudState.configured) {
+      sbClient = null;
+      return false;
+    }
+
+    if (!window.supabase || typeof window.supabase.createClient !== "function") {
+      cloudState.lastError = "ไม่สามารถโหลด Supabase SDK";
+      return false;
+    }
+
+    sbClient = window.supabase.createClient(cfg.url, cfg.anonKey, {
+      realtime: { params: { eventsPerSecond: 10 } }
+    });
+    return true;
+  }
+
+  async function hydrateSupabaseProfile(authUser) {
+    const meta = authUser.user_metadata || {};
+    let prof = null;
+    try {
+      const { data } = await sbClient.from("profiles").select("*").eq("id", authUser.id).maybeSingle();
+      prof = data;
+    } catch (e) {}
+
+    return {
+      id: authUser.id,
+      email: authUser.email,
+      displayName: (prof && prof.display_name) || meta.display_name || (authUser.email || "Member").split("@")[0],
+      roleTag: (prof && prof.role_tag) || meta.role_tag || "Member",
+      avatarEmoji: (prof && prof.avatar_emoji) || meta.avatar_emoji || "✨",
+      avatarColor: (prof && prof.avatar_color) || meta.avatar_color || "#2563eb",
+      isCloud: true
+    };
+  }
+
+  async function loadCloudWorkspaceForUser() {
+    if (!sbClient || !currentUser || !currentUser.isCloud) return;
+    try {
+      // Load boards user belongs to
+      const { data: rows, error } = await sbClient.from("app_boards").select("*").order("created_at", { ascending: true });
+      if (error) throw error;
+
+      if (rows && rows.length > 0) {
+        workspace.boards = rows.map(cloudRowToBoard);
+        if (!workspace.boards.some((b) => b.id === workspace.activeBoardId)) {
+          workspace.activeBoardId = workspace.boards[0].id;
+        }
+      } else {
+        // First user on fresh Supabase project → seed Reruncommu Dev Board automatically!
+        const defBoard = createDefaultMainBoard();
+        defBoard.ownerId = currentUser.id;
+        const res = await sbClient.rpc("create_app_board", {
+          p_id: defBoard.id,
+          p_title: defBoard.title,
+          p_subtitle: defBoard.subtitle,
+          p_icon: defBoard.icon,
+          p_invite_code: defBoard.inviteCode,
+          p_theme_id: defBoard.themeId,
+          p_use_role_tabs: defBoard.useRoleTabs,
+          p_data: { columns: defBoard.columns, cards: defBoard.cards },
+          p_display_name: currentUser.displayName,
+          p_avatar_emoji: currentUser.avatarEmoji,
+          p_role_tag: currentUser.roleTag
+        });
+        if (res.data && res.data.ok) {
+          workspace.boards = [defBoard];
+          workspace.activeBoardId = defBoard.id;
+        }
+      }
+
+      // Load shared & personal custom themes
+      const { data: themes } = await sbClient.from("app_custom_themes").select("*").order("created_at", { ascending: true });
+      if (Array.isArray(themes)) {
+        workspace.customThemes = themes.map((t) => ({
+          id: t.id,
+          name: t.name,
+          emoji: (t.config && t.config.emoji) || "🎨",
+          ownerId: t.owner_id,
+          ownerName: t.owner_name,
+          builtin: false,
+          config: t.config
+        }));
+      }
+
+      saveLocalWorkspace();
+      await subscribeActiveCloudBoard();
+    } catch (err) {
+      cloudState.lastError = err && err.message ? err.message : "โหลดข้อมูล Cloud ไม่สำเร็จ";
+      showToast("⚠️ " + cloudState.lastError);
+    }
+  }
+
+  function cloudRowToBoard(row) {
+    const d = row.data || {};
+    return {
+      id: row.id,
+      title: row.title,
+      subtitle: row.subtitle || "",
+      icon: row.icon || "📌",
+      inviteCode: row.invite_code || "RRC-TEAM",
+      themeId: row.theme_id || "studio",
+      useRoleTabs: !!row.use_role_tabs,
+      ownerId: row.owner_id,
+      version: Number(row.version || 1),
+      columns: Array.isArray(d.columns) ? d.columns : [],
+      cards: Array.isArray(d.cards) ? d.cards : [],
+      members: [],
+      activities: []
+    };
+  }
+
+  async function subscribeActiveCloudBoard() {
+    if (!sbClient || !currentUser || !currentUser.isCloud) return;
+    const board = getActiveBoard();
+    if (!board) return;
+
+    if (sbChannel) {
+      try { await sbClient.removeChannel(sbChannel); } catch (e) {}
+      sbChannel = null;
+    }
+
+    // Load members & activities for active board
+    try {
+      const [mRes, aRes] = await Promise.all([
+        sbClient.from("app_board_members").select("*").eq("board_id", board.id),
+        sbClient.from("app_board_activity").select("*").eq("board_id", board.id).order("created_at", { ascending: false }).limit(50)
+      ]);
+      if (Array.isArray(mRes.data)) {
+        board.members = mRes.data.map((m) => ({
+          userId: m.user_id,
+          displayName: m.display_name,
+          role: m.role,
+          roleTag: m.role_tag,
+          avatarEmoji: m.avatar_emoji
+        }));
+      }
+      if (Array.isArray(aRes.data)) board.activities = aRes.data;
+    } catch (e) {}
+
+    sbChannel = sbClient.channel(`app-board-${board.id}`, {
+      config: { presence: { key: CLIENT_SESSION_ID } }
+    });
+
+    sbChannel
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "app_boards", filter: `id=eq.${board.id}` },
+        (payload) => {
+          const next = payload.new;
+          if (!next) return;
+          const nextVer = Number(next.version || 0);
+          if (nextVer <= (board.version || 0)) return;
+
+          board.version = nextVer;
+          board.title = next.title;
+          board.subtitle = next.subtitle || "";
+          board.icon = next.icon || "📌";
+          board.themeId = next.theme_id || board.themeId;
+          board.useRoleTabs = !!next.use_role_tabs;
+          if (next.data) {
+            board.columns = next.data.columns || board.columns;
+            board.cards = next.data.cards || board.cards;
+          }
+          saveLocalWorkspace();
+          renderAll();
+          if (!els.cardModalBackdrop.classList.contains("hidden") && modalState.view === "read" && modalState.cardId) {
+            const c = board.cards.find((x) => x.id === modalState.cardId);
+            if (c) renderDetailReader(c);
+          }
+          showToast(`⚡ ${next.updated_by || "เพื่อนร่วมทีม"}: ${next.last_action || "อัปเดตบอร์ด"}`);
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "app_board_activity", filter: `board_id=eq.${board.id}` },
+        (payload) => {
+          if (payload.new) {
+            board.activities = [payload.new, ...(board.activities || [])].slice(0, 60);
+            renderActivityList();
+          }
+        }
+      )
+      .on("presence", { event: "sync" }, () => {
+        const pState = sbChannel.presenceState();
+        const names = [];
+        Object.values(pState).forEach((entries) => {
+          entries.forEach((en) => { if (en && en.actor) names.push(en.actor); });
+        });
+        cloudState.onlineActors = names;
+        updateSyncBadgeUI();
+      })
+      .subscribe(async (status) => {
+        if (status === "SUBSCRIBED") {
+          cloudState.connected = true;
+          cloudState.lastError = "";
+          await sbChannel.track({
+            actor: `${currentUser.avatarEmoji} ${currentUser.displayName}`,
+            onlineAt: new Date().toISOString()
+          });
+          updateSyncBadgeUI();
+        }
+      });
+  }
+
+  let cloudPushChain = Promise.resolve();
+  function saveActiveBoard(actionLabel, localOnly) {
+    const board = getActiveBoard();
+    if (!board) return;
+
+    const actorName = currentUser ? `${currentUser.avatarEmoji} ${currentUser.displayName}` : "Member";
+
+    if (!localOnly && actionLabel) {
+      if (!Array.isArray(board.activities)) board.activities = [];
+      board.activities.unshift({ actor: actorName, action: actionLabel, created_at: new Date().toISOString() });
+      board.activities = board.activities.slice(0, 60);
+    }
+
+    saveLocalWorkspace();
+
+    if (localOnly || !currentUser || !currentUser.isCloud || !sbClient) {
+      updateSyncBadgeUI();
+      return;
+    }
+
+    cloudPushChain = cloudPushChain.then(async () => {
+      cloudState.saving = true;
+      updateSyncBadgeUI();
+      try {
+        const { data, error } = await sbClient.rpc("save_app_board", {
+          p_board_id: board.id,
+          p_title: board.title,
+          p_subtitle: board.subtitle || "",
+          p_icon: board.icon || "📌",
+          p_theme_id: board.themeId || "studio",
+          p_use_role_tabs: !!board.useRoleTabs,
+          p_data: { columns: board.columns, cards: board.cards },
+          p_expected_version: board.version || 1,
+          p_actor: actorName,
+          p_action: actionLabel || "อัปเดตบอร์ด"
+        });
+        if (error) throw error;
+        if (data && data.ok) {
+          board.version = Number(data.version || board.version + 1);
+          cloudState.lastError = "";
+        } else if (data && data.error === "VERSION_CONFLICT" && data.board) {
+          const fresh = cloudRowToBoard(data.board);
+          Object.assign(board, fresh, { members: board.members, activities: board.activities });
+          saveLocalWorkspace();
+          renderAll();
+          showToast(`⚠️ ${data.updated_by || "เพื่อนร่วมทีม"} เพิ่งอัปเดต โหลดเวอร์ชันล่าสุดให้แล้ว`);
+        } else if (data && data.error === "FORBIDDEN") {
+          showToast("🔒 บัญชีของคุณมีสิทธิ์ดูอย่างเดียวในบอร์ดนี้");
+        }
+      } catch (err) {
+        cloudState.lastError = err && err.message ? err.message : "ซิงค์ไม่สำเร็จ";
+        showToast("⚠️ บันทึกขึ้น Cloud ไม่สำเร็จ");
+      } finally {
+        cloudState.saving = false;
+        updateSyncBadgeUI();
+      }
+    });
+  }
+
+  // =========================================================================
+  // Board & Card Helpers
+  // =========================================================================
   function getCardOwners(card) {
     if (Array.isArray(card.owners) && card.owners.length > 0) {
       const valid = card.owners.filter((o) => OWNER_META[o]);
@@ -242,519 +980,41 @@
       .join("");
   }
 
-  function cardBelongsToBoard(card, boardId) {
+  function cardBelongsToRoleTab(card, tabId, useRoleTabs) {
+    if (!useRoleTabs || tabId === "all") return true;
     const owners = getCardOwners(card);
-    if (boardId === "all") return true;
-    if (boardId === "coop") return owners.length > 1;
-    if (OWNER_META[boardId]) return owners.includes(boardId);
+    if (tabId === "coop") return owners.length > 1;
+    if (OWNER_META[tabId]) return owners.includes(tabId);
     return true;
   }
 
-  function getActiveBoardMeta() {
-    const id = state.activeBoard || "all";
-    return BOARDS.find((b) => b.id === id) || BOARDS[0];
+  function getVisibleRoleCards(tabId) {
+    const board = getActiveBoard();
+    if (!board) return [];
+    const target = tabId !== undefined ? tabId : workspace.activeRoleTab;
+    return board.cards.filter((c) => cardBelongsToRoleTab(c, target, board.useRoleTabs));
   }
 
-  function getBoardCards(boardId) {
-    const target = boardId || state.activeBoard || "all";
-    return state.cards.filter((c) => cardBelongsToBoard(c, target));
-  }
-
-  function getDoneColumnId() {
-    const explicit = state.columns.find((c) => c.id === "col-done" || /เสร็จ|done/i.test(c.title));
-    if (explicit) return explicit.id;
-    return state.columns.length ? state.columns[state.columns.length - 1].id : null;
-  }
-
-  function showToast(message) {
-    const toast = document.createElement("div");
-    toast.className = "toast";
-    toast.textContent = message;
-    els.toastContainer.appendChild(toast);
-    setTimeout(() => {
-      toast.style.opacity = "0";
-      toast.style.transform = "translateY(8px)";
-      toast.style.transition = "all 0.2s ease";
-      setTimeout(() => toast.remove(), 220);
-    }, 2400);
-  }
-
-  // =========================================================================
-  // Persistence & Supabase Realtime Sync
-  // =========================================================================
-  function loadSyncPrefs() {
-    try {
-      const raw = localStorage.getItem(SYNC_PREFS_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === "object") return parsed;
-      }
-    } catch (e) {}
-    return {
-      actor: "",
-      pin: "",
-      url: "",
-      anonKey: "",
-      boardId: ""
-    };
-  }
-
-  function saveSyncPrefs() {
-    try {
-      localStorage.setItem(SYNC_PREFS_KEY, JSON.stringify(syncPrefs));
-    } catch (e) {}
-  }
-
-  function getEffectiveSupabaseConfig() {
-    const fileCfg = window.RRC_SUPABASE_CONFIG || {};
-    return {
-      url: (syncPrefs.url || fileCfg.url || "").trim().replace(/\/+$/, ""),
-      anonKey: (syncPrefs.anonKey || fileCfg.anonKey || "").trim(),
-      boardId: (syncPrefs.boardId || fileCfg.boardId || "main").trim() || "main"
-    };
-  }
-
-  function getSharedBoardPayload() {
-    return {
-      boardTitle: state.boardTitle,
-      boardSubtitle: state.boardSubtitle,
-      columns: state.columns,
-      cards: state.cards
-    };
-  }
-
-  function applySharedBoardPayload(data) {
-    if (!data || !Array.isArray(data.columns) || !Array.isArray(data.cards)) return false;
-    state.boardTitle = data.boardTitle || state.boardTitle;
-    state.boardSubtitle = data.boardSubtitle || state.boardSubtitle;
-    state.columns = data.columns;
-    state.cards = data.cards;
-    saveLocalOnly();
-    return true;
-  }
-
-  function formatRelativeTime(isoStr) {
-    if (!isoStr) return "";
-    const diffSec = Math.max(0, Math.floor((Date.now() - new Date(isoStr).getTime()) / 1000));
-    if (diffSec < 15) return "เมื่อสักครู่";
-    if (diffSec < 60) return `${diffSec} วินาทีที่แล้ว`;
-    const mins = Math.floor(diffSec / 60);
-    if (mins < 60) return `${mins} นาทีที่แล้ว`;
-    const hrs = Math.floor(mins / 60);
-    if (hrs < 24) return `${hrs} ชั่วโมงที่แล้ว`;
-    return `${Math.floor(hrs / 24)} วันที่แล้ว`;
-  }
-
-  function updateSyncBadgeUI() {
-    const btn = els.saveStatus;
-    btn.classList.remove("sync-live", "sync-readonly", "sync-offline", "sync-error");
-
-    if (!remoteSync.configured) {
-      btn.classList.add("sync-offline");
-      btn.textContent = "☁️ ออฟไลน์ (ตั้งค่าซิงค์ทีม)";
-      els.presencePill.classList.add("hidden");
-      return;
-    }
-
-    if (remoteSync.lastError) {
-      btn.classList.add("sync-error");
-      btn.textContent = "⚠ ซิงค์ขัดข้อง (คลิกเช็ก)";
-    } else if (!remoteSync.connected) {
-      btn.classList.add("sync-offline");
-      btn.textContent = "⏳ กำลังเชื่อม Supabase...";
-    } else if (remoteSync.saving) {
-      btn.classList.add("sync-live");
-      btn.textContent = "☁️ กำลังซิงค์...";
-    } else if (remoteSync.pinRequired && !remoteSync.pinVerified) {
-      btn.classList.add("sync-readonly");
-      btn.textContent = "👁️ ซิงค์สด (ดูอย่างเดียว · ปลดล็อก)";
-    } else {
-      btn.classList.add("sync-live");
-      const actor = syncPrefs.actor ? ` · ${syncPrefs.actor}` : "";
-      btn.textContent = `🟢 ซิงค์สด${actor}`;
-    }
-
-    // Presence Pill
-    if (remoteSync.connected && remoteSync.onlineActors.length > 0) {
-      const unique = Array.from(new Set(remoteSync.onlineActors));
-      els.presencePill.classList.remove("hidden");
-      els.presencePill.textContent = `👥 ออนไลน์ ${unique.length}: ${unique.slice(0, 4).join(" · ")}${unique.length > 4 ? " ..." : ""}`;
-    } else {
-      els.presencePill.classList.add("hidden");
-    }
-  }
-
-  function renderActivityList() {
-    if (!remoteSync.activities.length) {
-      els.activityList.innerHTML = `<div class="activity-empty">${
-        remoteSync.configured
-          ? "ยังไม่มีประวัติการแก้ไขบน Cloud"
-          : "ยังไม่ได้เชื่อมต่อ Supabase — กดปุ่ม '☁️ ออฟไลน์' ด้านบนเพื่อเปิดซิงค์ทีม"
-      }</div>`;
-      return;
-    }
-
-    els.activityList.innerHTML = remoteSync.activities
-      .map(
-        (item) => `
-        <div class="activity-item">
-          <div class="activity-top">
-            <span class="activity-actor">${escapeHtml(item.actor || "Team")}</span>
-            <span class="activity-time">${escapeHtml(formatRelativeTime(item.created_at))}</span>
-          </div>
-          <div class="activity-action">${escapeHtml(item.action || "")}</div>
-        </div>
-      `
-      )
-      .join("");
-  }
-
-  function renderSyncStatusBox() {
-    const cfg = getEffectiveSupabaseConfig();
-    const box = els.syncStatusBox;
-    box.classList.remove("ok", "warn");
-
-    if (!cfg.url || !cfg.anonKey) {
-      box.classList.add("warn");
-      box.innerHTML =
-        "<strong>ยังไม่ได้เชื่อมต่อ Supabase</strong><br/>ใส่ Project URL และ Anon Key ด้านล่าง (หรือใน <code>supabase-config.js</code>) เพื่อซิงค์ Post-it แบบ Real-time ให้ทุกคนเห็นตรงกัน";
-      els.syncConnDetails.open = true;
-      els.syncForcePushBtn.classList.add("hidden");
-      return;
-    }
-
-    if (remoteSync.lastError) {
-      box.classList.add("warn");
-      box.innerHTML = `<strong>เกิดข้อผิดพลาดในการเชื่อมต่อ:</strong> ${escapeHtml(remoteSync.lastError)}`;
-      els.syncConnDetails.open = true;
-      els.syncForcePushBtn.classList.add("hidden");
-      return;
-    }
-
-    if (remoteSync.connected) {
-      box.classList.add("ok");
-      const modeText =
-        remoteSync.pinRequired && !remoteSync.pinVerified
-          ? "👁️ โหมดดูอย่างเดียว — กรุณาใส่ Team PIN เพื่อปลดล็อกการแก้ไข"
-          : `✅ ปลดล็อกโหมดแก้ไขแล้ว (เวอร์ชัน v${remoteSync.version}) — ทุกการแก้ไขจะเด้งไปหน้าจอทีมทันที`;
-      box.innerHTML = `<strong>เชื่อมต่อ Supabase Realtime แล้ว</strong> (ห้อง: <code>${escapeHtml(cfg.boardId)}</code>)<br/>${modeText}`;
-      els.syncForcePushBtn.classList.toggle("hidden", remoteSync.pinRequired && !remoteSync.pinVerified);
-    } else {
-      box.textContent = "กำลังเชื่อมต่อ Supabase Realtime...";
-      els.syncForcePushBtn.classList.add("hidden");
-    }
-  }
-
-  function openSyncModal() {
-    const cfg = getEffectiveSupabaseConfig();
-    els.syncActorInput.value = syncPrefs.actor || "";
-    els.syncPinInput.value = syncPrefs.pin || "";
-    els.syncUrlInput.value = cfg.url;
-    els.syncKeyInput.value = cfg.anonKey;
-    els.syncBoardIdInput.value = cfg.boardId;
-
-    els.identityPills.querySelectorAll(".id-pill").forEach((b) => {
-      b.classList.toggle("active", b.dataset.pickActor === (syncPrefs.actor || ""));
-    });
-
-    renderSyncStatusBox();
-    els.syncModalBackdrop.classList.remove("hidden");
-  }
-
-  function closeSyncModal() {
-    els.syncModalBackdrop.classList.add("hidden");
-  }
-
-  async function initSupabaseSync(forceShowToast) {
-    const cfg = getEffectiveSupabaseConfig();
-    if (sbChannel && sbClient) {
-      try {
-        await sbClient.removeChannel(sbChannel);
-      } catch (e) {}
-      sbChannel = null;
-    }
-
-    remoteSync.configured = !!(cfg.url && cfg.anonKey);
-    remoteSync.connected = false;
-    remoteSync.lastError = "";
-    remoteSync.onlineActors = [];
-    updateSyncBadgeUI();
-
-    if (!remoteSync.configured) return;
-
-    if (!window.supabase || typeof window.supabase.createClient !== "function") {
-      remoteSync.lastError = "ไม่สามารถโหลด Supabase SDK (กรุณาเช็กการเชื่อมต่ออินเทอร์เน็ต)";
-      updateSyncBadgeUI();
-      return;
-    }
-
-    try {
-      sbClient = window.supabase.createClient(cfg.url, cfg.anonKey, {
-        realtime: { params: { eventsPerSecond: 10 } }
-      });
-
-      // 1) Verify Team PIN status via RPC
-      const pinCheck = await sbClient.rpc("verify_rrc_pin", {
-        p_board_id: cfg.boardId,
-        p_pin: syncPrefs.pin || ""
-      });
-
-      if (pinCheck.error) {
-        throw new Error("ไม่พบตาราง/ฟังก์ชันใน Supabase — กรุณารันไฟล์ supabase-schema.sql ใน SQL Editor ก่อน (" + pinCheck.error.message + ")");
-      }
-
-      const pinRes = pinCheck.data || {};
-      remoteSync.pinRequired = !!pinRes.pinRequired;
-      remoteSync.pinVerified = !!pinRes.ok;
-
-      // 2) Load current cloud board
-      const { data: rows, error: loadErr } = await sbClient
-        .from("rrc_boards")
-        .select("id, data, version, updated_by, last_action, updated_at")
-        .eq("id", cfg.boardId)
-        .limit(1);
-
-      if (loadErr) throw new Error(loadErr.message);
-
-      if (rows && rows.length > 0) {
-        const row = rows[0];
-        remoteSync.version = Number(row.version || 1);
-        if (applySharedBoardPayload(row.data)) {
-          renderAll();
-        }
-      } else if (!remoteSync.pinRequired || remoteSync.pinVerified) {
-        // Seed initial board to Supabase on very first run
-        const seedRes = await sbClient.rpc("save_rrc_board", {
-          p_board_id: cfg.boardId,
-          p_pin: syncPrefs.pin || "",
-          p_data: getSharedBoardPayload(),
-          p_expected_version: 0,
-          p_actor: syncPrefs.actor || "Team",
-          p_action: "สร้างข้อมูลบอร์ดเริ่มต้นขึ้น Cloud"
-        });
-        if (seedRes.data && seedRes.data.ok) {
-          remoteSync.version = Number(seedRes.data.version || 1);
-        }
-      }
-
-      // 3) Load recent activity log
-      const { data: acts } = await sbClient
-        .from("rrc_board_activity")
-        .select("id, actor, action, created_at")
-        .eq("board_id", cfg.boardId)
-        .order("created_at", { ascending: false })
-        .limit(50);
-
-      remoteSync.activities = Array.isArray(acts) ? acts : [];
-      renderActivityList();
-
-      // 4) Subscribe to Realtime board updates + activity + presence
-      sbChannel = sbClient.channel(`rrc-board-${cfg.boardId}`, {
-        config: { presence: { key: CLIENT_SESSION_ID } }
-      });
-
-      sbChannel
-        .on(
-          "postgres_changes",
-          { event: "*", schema: "public", table: "rrc_boards", filter: `id=eq.${cfg.boardId}` },
-          (payload) => {
-            const next = payload.new;
-            if (!next || !next.data) return;
-            const nextVer = Number(next.version || 0);
-            if (nextVer <= remoteSync.version) return;
-
-            remoteSync.version = nextVer;
-            if (applySharedBoardPayload(next.data)) {
-              renderAll();
-              if (!els.cardModalBackdrop.classList.contains("hidden") && modalState.view === "read" && modalState.cardId) {
-                const updatedCard = state.cards.find((c) => c.id === modalState.cardId);
-                if (updatedCard) renderDetailReader(updatedCard);
-              }
-              showToast(`⚡ ${next.updated_by || "เพื่อนร่วมทีม"}: ${next.last_action || "อัปเดตบอร์ด"}`);
-            }
-            updateSyncBadgeUI();
-          }
-        )
-        .on(
-          "postgres_changes",
-          { event: "INSERT", schema: "public", table: "rrc_board_activity", filter: `board_id=eq.${cfg.boardId}` },
-          (payload) => {
-            if (payload.new) {
-              remoteSync.activities.unshift(payload.new);
-              remoteSync.activities = remoteSync.activities.slice(0, 60);
-              renderActivityList();
-            }
-          }
-        )
-        .on("presence", { event: "sync" }, () => {
-          const pState = sbChannel.presenceState();
-          const names = [];
-          Object.values(pState).forEach((entries) => {
-            entries.forEach((entry) => {
-              if (entry && entry.actor) names.push(entry.actor);
-            });
-          });
-          remoteSync.onlineActors = names;
-          updateSyncBadgeUI();
-        })
-        .subscribe(async (status) => {
-          if (status === "SUBSCRIBED") {
-            remoteSync.connected = true;
-            remoteSync.lastError = "";
-            await sbChannel.track({
-              actor: syncPrefs.actor || "ผู้ชม",
-              onlineAt: new Date().toISOString()
-            });
-            updateSyncBadgeUI();
-            renderSyncStatusBox();
-            if (forceShowToast) {
-              showToast(
-                remoteSync.pinRequired && !remoteSync.pinVerified
-                  ? "เชื่อมต่อซิงค์สดแล้ว (โหมดดูอย่างเดียว) 👁️"
-                  : "เชื่อมต่อ Supabase Realtime สำเร็จ! 🟢"
-              );
-            }
-          }
-        });
-    } catch (err) {
-      remoteSync.connected = false;
-      remoteSync.lastError = err && err.message ? err.message : String(err);
-      updateSyncBadgeUI();
-      renderSyncStatusBox();
-    }
-  }
-
-  let pushQueuePromise = Promise.resolve();
-  function pushBoardToSupabase(actionLabel, forceOverwrite) {
-    if (!remoteSync.configured || !sbClient) return;
-
-    if (remoteSync.pinRequired && !remoteSync.pinVerified) {
-      showToast("👁️ โหมดดูอย่างเดียว — กรุณาใส่ Team PIN เพื่อบันทึกขึ้น Cloud");
-      openSyncModal();
-      return;
-    }
-
-    const cfg = getEffectiveSupabaseConfig();
-    const payloadData = getSharedBoardPayload();
-    const actor = syncPrefs.actor || "Team";
-    const action = actionLabel || "อัปเดตบอร์ด";
-
-    pushQueuePromise = pushQueuePromise.then(async () => {
-      remoteSync.saving = true;
-      updateSyncBadgeUI();
-
-      try {
-        const { data, error } = await sbClient.rpc("save_rrc_board", {
-          p_board_id: cfg.boardId,
-          p_pin: syncPrefs.pin || "",
-          p_data: payloadData,
-          p_expected_version: forceOverwrite ? 0 : remoteSync.version,
-          p_actor: actor,
-          p_action: action
-        });
-
-        if (error) throw new Error(error.message);
-
-        if (data && data.ok) {
-          remoteSync.version = Number(data.version || remoteSync.version + 1);
-          remoteSync.lastError = "";
-        } else if (data && data.error === "INVALID_PIN") {
-          remoteSync.pinVerified = false;
-          showToast("🔒 Team PIN ไม่ถูกต้อง — กรุณาใส่รหัสใหม่");
-          openSyncModal();
-        } else if (data && data.error === "VERSION_CONFLICT") {
-          remoteSync.version = Number(data.version || remoteSync.version);
-          if (data.data && applySharedBoardPayload(data.data)) {
-            renderAll();
-          }
-          showToast(`⚠️ ${data.updated_by || "เพื่อนร่วมทีม"} เพิ่งอัปเดตก่อนหน้า โหลดเวอร์ชันล่าสุดให้แล้ว`);
-        }
-      } catch (err) {
-        remoteSync.lastError = err && err.message ? err.message : "ซิงค์ไม่สำเร็จ";
-        showToast("⚠️ บันทึกขึ้น Cloud ไม่สำเร็จ (เซฟในเครื่องไว้ให้แล้ว)");
-      } finally {
-        remoteSync.saving = false;
-        updateSyncBadgeUI();
-        renderSyncStatusBox();
-      }
-    });
-  }
-
-  function loadState() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.columns) && Array.isArray(parsed.cards)) {
-          if (!parsed.activeBoard) parsed.activeBoard = "all";
-          return parsed;
-        }
-      }
-    } catch (e) {
-      console.warn("Could not read localStorage, using default board.", e);
-    }
-    return deepClone(window.RRC_DEFAULT_BOARD);
-  }
-
-  function saveLocalOnly() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (e) {}
-  }
-
-  let saveTimer = null;
-  function saveState(actionLabel, localOnly) {
-    saveLocalOnly();
-
-    if (localOnly || !remoteSync.configured) {
-      if (!remoteSync.configured) {
-        els.saveStatus.textContent = "● กำลังบันทึก...";
-        clearTimeout(saveTimer);
-        saveTimer = setTimeout(() => {
-          updateSyncBadgeUI();
-        }, 320);
-      }
-      return;
-    }
-
-    pushBoardToSupabase(actionLabel || "อัปเดตบอร์ด", false);
-  }
-
-  // =========================================================================
-  // Filtering
-  // =========================================================================
-  function getBoardCategories() {
-    const set = new Set();
-    getBoardCards().forEach((c) => {
-      if (c.category && c.category.trim()) set.add(c.category.trim());
-    });
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  function getDoneColumnId(board) {
+    const b = board || getActiveBoard();
+    if (!b || !b.columns.length) return null;
+    const explicit = b.columns.find((c) => c.id === "col-done" || /เสร็จ|done|ขึ้นเซิร์ฟ|พร้อม/i.test(c.title));
+    return explicit ? explicit.id : b.columns[b.columns.length - 1].id;
   }
 
   function cardMatchesFilters(card) {
-    if (!cardBelongsToBoard(card, state.activeBoard)) return false;
+    const board = getActiveBoard();
+    if (!cardBelongsToRoleTab(card, workspace.activeRoleTab, board.useRoleTabs)) return false;
     if (filters.category !== "all" && (card.category || "").trim() !== filters.category) return false;
     if (filters.color !== "all" && card.color !== filters.color) return false;
     if (filters.query.trim()) {
       const q = filters.query.trim().toLowerCase();
       const hay = [
-        card.title,
-        card.description,
-        card.category,
-        card.resource,
-        card.assignee,
-        card.porRole,
-        card.synRole,
-        card.moominRole,
-        card.commands,
-        card.database,
-        card.perfSecurity,
-        card.exports,
-        ...getCardOwners(card),
+        card.title, card.description, card.category, card.resource,
+        card.porRole, card.synRole, card.moominRole, card.commands,
+        card.database, card.perfSecurity, card.exports, ...getCardOwners(card),
         ...(card.checklist || []).map((i) => i.text)
-      ]
-        .join(" ")
-        .toLowerCase();
+      ].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -767,30 +1027,79 @@
   // =========================================================================
   // Rendering
   // =========================================================================
-  function applyTheme(theme) {
-    const valid = ["studio", "cork", "dark"].includes(theme) ? theme : "studio";
-    state.theme = valid;
-    els.body.setAttribute("data-theme", valid);
-    els.themeBtns.forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.themeChoice === valid);
-    });
-  }
+  function updateSyncBadgeUI() {
+    const btn = els.saveStatus;
+    btn.classList.remove("sync-live", "sync-readonly", "sync-offline", "sync-error");
 
-  function applyCompactMode(enabled) {
-    state.compactMode = !!enabled;
-    els.body.classList.toggle("compact-mode", state.compactMode);
-    if (els.compactToggleBtn) {
-      els.compactToggleBtn.classList.toggle("active", state.compactMode);
-      els.compactToggleBtn.textContent = state.compactMode ? "📌 แบบเต็ม" : "📋 แบบย่อ";
+    if (currentUser && currentUser.isCloud && cloudState.configured) {
+      if (cloudState.lastError) {
+        btn.classList.add("sync-error");
+        btn.textContent = "⚠ ซิงค์ขัดข้อง";
+      } else if (cloudState.saving) {
+        btn.classList.add("sync-live");
+        btn.textContent = "☁️ กำลังซิงค์...";
+      } else if (cloudState.connected) {
+        btn.classList.add("sync-live");
+        btn.textContent = "🟢 ซิงค์สด (Cloud)";
+      } else {
+        btn.classList.add("sync-offline");
+        btn.textContent = "⏳ กำลังเชื่อม Cloud...";
+      }
+
+      if (cloudState.connected && cloudState.onlineActors.length > 0) {
+        const unique = Array.from(new Set(cloudState.onlineActors));
+        els.presencePill.classList.remove("hidden");
+        els.presencePill.textContent = `👥 ออนไลน์ ${unique.length}: ${unique.slice(0, 3).join(" · ")}${unique.length > 3 ? " ..." : ""}`;
+      } else {
+        els.presencePill.classList.add("hidden");
+      }
+    } else {
+      btn.classList.add("sync-offline");
+      btn.textContent = "💾 โหมด Local (ต่อ Cloud)";
+      els.presencePill.classList.add("hidden");
     }
   }
 
-  function renderBoardSwitcher() {
-    const activeId = state.activeBoard || "all";
-    const activeMeta = getActiveBoardMeta();
+  function renderSidebar() {
+    if (currentUser) {
+      els.userAvatarEl.textContent = currentUser.avatarEmoji || "✨";
+      els.userAvatarEl.style.background = currentUser.avatarColor || "var(--accent-primary)";
+      els.userDisplayName.textContent = currentUser.displayName;
+      els.userRoleTag.textContent = currentUser.roleTag || "Member";
+      els.userModeLabel.textContent = currentUser.isCloud ? "🟢 Supabase Cloud Sync" : "💾 Local Account";
+    }
 
-    els.boardTabs.innerHTML = BOARDS.map((b) => {
-      const count = getBoardCards(b.id).length;
+    const activeId = workspace.activeBoardId;
+    els.sidebarBoardList.innerHTML = workspace.boards
+      .map(
+        (b) => `
+        <button type="button" class="sidebar-board-item ${b.id === activeId ? "active" : ""}" data-select-board="${escapeHtml(b.id)}">
+          <span class="sb-item-left">
+            <span>${escapeHtml(b.icon || "📌")}</span>
+            <span class="sb-item-title">${escapeHtml(b.title)}</span>
+          </span>
+          <span class="sb-item-count">${(b.cards || []).length}</span>
+        </button>
+      `
+      )
+      .join("");
+
+    els.appShell.classList.toggle("sidebar-collapsed", !!workspace.sidebarCollapsed);
+  }
+
+  function renderRoleSwitcher() {
+    const board = getActiveBoard();
+    if (!board || !board.useRoleTabs) {
+      els.roleSwitcherBar.classList.add("hidden");
+      return;
+    }
+
+    els.roleSwitcherBar.classList.remove("hidden");
+    const activeId = workspace.activeRoleTab || "all";
+    const activeMeta = ROLE_TABS.find((t) => t.id === activeId) || ROLE_TABS[0];
+
+    els.boardTabs.innerHTML = ROLE_TABS.map((b) => {
+      const count = getVisibleRoleCards(b.id).length;
       const active = b.id === activeId ? "active" : "";
       return `
         <button
@@ -808,30 +1117,47 @@
       `;
     }).join("");
 
-    els.boardRoleBanner.style.setProperty("--banner-accent", activeMeta.accent);
-    els.boardRoleBanner.textContent = activeMeta.roleSummary || activeMeta.name;
+    if (activeMeta) {
+      els.boardRoleBanner.style.setProperty("--banner-accent", activeMeta.accent);
+      els.boardRoleBanner.textContent = activeMeta.roleSummary || activeMeta.name;
+    }
   }
 
   function renderHeader() {
-    if (document.activeElement !== els.boardTitle) {
-      els.boardTitle.textContent = state.boardTitle || "Reruncommu Dev Board";
-    }
-    els.boardSubtitle.textContent = state.boardSubtitle || "แยกบอร์ดตามหน้าที่: Por (UX/UI) · Syn (Backend / SQL / Performance)";
+    const board = getActiveBoard();
+    if (!board) return;
 
-    const activeMeta = getActiveBoardMeta();
-    const boardCards = getBoardCards();
-    const total = boardCards.length;
-    const doneColId = getDoneColumnId();
-    const doneCount = doneColId ? boardCards.filter((c) => c.columnId === doneColId).length : 0;
+    els.activeBoardIconBtn.textContent = board.icon || "📌";
+    if (document.activeElement !== els.boardTitle) {
+      els.boardTitle.textContent = board.title || "Untitled Board";
+    }
+    els.boardSubtitle.textContent = board.subtitle || `รหัสเชิญทีม: ${board.inviteCode || "RRC-TEAM"}`;
+
+    const visibleCards = getVisibleRoleCards();
+    const total = visibleCards.length;
+    const doneColId = getDoneColumnId(board);
+    const doneCount = doneColId ? visibleCards.filter((c) => c.columnId === doneColId).length : 0;
     const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
 
-    els.progressLabel.textContent = activeMeta.id === "all" ? "ความคืบหน้าทั้งเซิร์ฟ" : activeMeta.shortName;
+    const activeMeta = board.useRoleTabs ? ROLE_TABS.find((t) => t.id === workspace.activeRoleTab) : null;
+    els.progressLabel.textContent = activeMeta && activeMeta.id !== "all" ? activeMeta.shortName : "ความคืบหน้า";
     els.progressText.textContent = `เสร็จแล้ว ${doneCount}/${total} (${pct}%)`;
     els.progressFill.style.width = `${pct}%`;
+
+    // Compact Mode button
+    document.body.classList.toggle("compact-mode", !!workspace.compactMode);
+    if (els.compactToggleBtn) {
+      els.compactToggleBtn.classList.toggle("active", !!workspace.compactMode);
+      els.compactToggleBtn.textContent = workspace.compactMode ? "📌 แบบเต็ม" : "📋 แบบย่อ";
+    }
   }
 
   function renderFilters() {
-    const categories = getBoardCategories();
+    const visibleCards = getVisibleRoleCards();
+    const catSet = new Set();
+    visibleCards.forEach((c) => { if (c.category && c.category.trim()) catSet.add(c.category.trim()); });
+    const categories = Array.from(catSet).sort((a, b) => a.localeCompare(b));
+
     if (filters.category !== "all" && !categories.includes(filters.category)) {
       filters.category = "all";
     }
@@ -842,35 +1168,19 @@
     });
     els.categoryFilters.innerHTML = catHtml;
 
-    let colorHtml = "";
-    NOTE_COLORS.forEach((col) => {
+    els.colorFilters.innerHTML = NOTE_COLORS.map((col) => {
       const active = filters.color === col.id ? "active" : "";
-      colorHtml += `<button class="color-dot dot-${col.id} ${active}" data-color-filter="${col.id}" title="กรองสี${col.label}" aria-label="กรองสี${col.label}"></button>`;
-    });
-    els.colorFilters.innerHTML = colorHtml;
+      return `<button class="color-dot dot-${col.id} ${active}" data-color-filter="${col.id}" title="กรองสี${col.label}" aria-label="กรองสี${col.label}"></button>`;
+    }).join("");
 
     els.clearFiltersBtn.classList.toggle("hidden", !hasActiveFilters());
 
-    const defaultCats = [
-      "ALL_StartUp",
-      "ESX_Server_Core",
-      "PZ_Dynamic_Core",
-      "PZ_Menu",
-      "PZ_System",
-      "PZ_Cloth",
-      "RRC_Zone",
-      "RRC_Model",
-      "RRC_Map",
-      "Syntax_Combat",
-      "Syntax_Phone",
-      "Syntex_System",
-      "Syntex_Vehicle_Core"
-    ];
+    const defaultCats = ["ALL_StartUp", "ESX_Server_Core", "PZ_Dynamic_Core", "PZ_Menu", "PZ_System", "PZ_Cloth", "RRC_Zone", "RRC_Model", "RRC_Map", "Syntax_Combat", "Syntax_Phone", "Syntex_System", "Syntex_Vehicle_Core"];
     const merged = Array.from(new Set([...defaultCats, ...categories]));
     els.categoryDatalist.innerHTML = merged.map((c) => `<option value="${escapeHtml(c)}"></option>`).join("");
   }
 
-  function renderCardHtml(card, doneColId) {
+  function renderCardHtml(card, doneColId, useRoleTabs) {
     const rot = typeof card.rotation === "number" ? card.rotation : 0;
     const tapeRot = (rot * -1.1).toFixed(1);
     const checklist = Array.isArray(card.checklist) ? card.checklist : [];
@@ -878,33 +1188,25 @@
     const checkPct = checklist.length ? Math.round((doneItems / checklist.length) * 100) : 0;
     const allDone = checklist.length > 0 && doneItems === checklist.length;
     const isInDoneCol = card.columnId === doneColId;
-
     const owners = getCardOwners(card);
 
     let priorityHtml = "";
-    if (card.priority === "high") {
-      priorityHtml = `<span class="priority-badge priority-high">🔥 ด่วน</span>`;
-    } else if (card.priority === "low") {
-      priorityHtml = `<span class="priority-badge priority-low">🌿 ชิล</span>`;
-    }
+    if (card.priority === "high") priorityHtml = `<span class="priority-badge priority-high">🔥 ด่วน</span>`;
+    else if (card.priority === "low") priorityHtml = `<span class="priority-badge priority-low">🌿 ชิล</span>`;
 
-    // Highlight role-specific summary when viewing Por, Syn or Moomin board
     let roleFocusHtml = "";
-    if (state.activeBoard === "por" && card.porRole && !/^ไม่มี/.test(card.porRole.trim())) {
-      roleFocusHtml = `<div class="card-role-focus focus-por"><strong>🎨 ฝั่ง Por:</strong> ${escapeHtml(card.porRole)}</div>`;
-    } else if (state.activeBoard === "syn" && card.synRole && !/^ไม่มี/.test(card.synRole.trim())) {
-      roleFocusHtml = `<div class="card-role-focus focus-syn"><strong>⚙️ ฝั่ง Syn:</strong> ${escapeHtml(card.synRole)}</div>`;
-    } else if (state.activeBoard === "moomin" && card.moominRole && !/^ไม่มี/.test(card.moominRole.trim())) {
-      roleFocusHtml = `<div class="card-role-focus focus-moomin"><strong>🧊 ฝั่ง Moomin:</strong> ${escapeHtml(card.moominRole)}</div>`;
+    if (useRoleTabs) {
+      if (workspace.activeRoleTab === "por" && card.porRole && !/^ไม่มี/.test(card.porRole.trim())) {
+        roleFocusHtml = `<div class="card-role-focus focus-por"><strong>🎨 ฝั่ง Por:</strong> ${escapeHtml(card.porRole)}</div>`;
+      } else if (workspace.activeRoleTab === "syn" && card.synRole && !/^ไม่มี/.test(card.synRole.trim())) {
+        roleFocusHtml = `<div class="card-role-focus focus-syn"><strong>⚙️ ฝั่ง Syn:</strong> ${escapeHtml(card.synRole)}</div>`;
+      } else if (workspace.activeRoleTab === "moomin" && card.moominRole && !/^ไม่มี/.test(card.moominRole.trim())) {
+        roleFocusHtml = `<div class="card-role-focus focus-moomin"><strong>🧊 ฝั่ง Moomin:</strong> ${escapeHtml(card.moominRole)}</div>`;
+      }
     }
 
     return `
-      <article
-        class="postit-card note-${escapeHtml(card.color || "yellow")} ${card.pinned ? "pinned" : ""}"
-        draggable="true"
-        data-card-id="${escapeHtml(card.id)}"
-        style="--rot: ${rot}deg; --tape-rot: ${tapeRot}deg;"
-      >
+      <article class="postit-card note-${escapeHtml(card.color || "yellow")} ${card.pinned ? "pinned" : ""}" draggable="true" data-card-id="${escapeHtml(card.id)}" style="--rot: ${rot}deg; --tape-rot: ${tapeRot}deg;">
         <div class="card-top-row">
           <div class="card-badges">
             ${renderOwnerBadgesHtml(owners, true)}
@@ -917,37 +1219,24 @@
             <button type="button" class="mini-btn" data-action="delete" data-card-id="${escapeHtml(card.id)}" title="ลบโน้ต">🗑️</button>
           </div>
         </div>
-
         <h3 class="card-title">${escapeHtml(card.title)}</h3>
         ${roleFocusHtml}
         ${card.description ? `<p class="card-desc">${escapeHtml(card.description)}</p>` : ""}
         ${card.resource ? `<div class="card-resource" title="${escapeHtml(card.resource)}">📁 ${escapeHtml(card.resource)}</div>` : ""}
-
         ${
           checklist.length > 0
-            ? `
-          <div class="card-checklist">
-            <div class="card-checklist-row ${allDone ? "all-done" : ""}">
-              <span>☑ รายการย่อย</span>
-              <span>${doneItems}/${checklist.length}</span>
-            </div>
-            <div class="mini-progress-track">
-              <div class="mini-progress-fill" style="width: ${checkPct}%"></div>
-            </div>
-          </div>`
+            ? `<div class="card-checklist">
+                <div class="card-checklist-row ${allDone ? "all-done" : ""}">
+                  <span>☑ รายการย่อย</span><span>${doneItems}/${checklist.length}</span>
+                </div>
+                <div class="mini-progress-track"><div class="mini-progress-fill" style="width:${checkPct}%"></div></div>
+              </div>`
             : ""
         }
-
         <div class="card-footer">
-          <span class="assignee-chip">
-            <span>📖 คลิกดูรายละเอียด</span>
-          </span>
+          <span class="assignee-chip"><span>📖 คลิกดูรายละเอียด</span></span>
           <div class="card-footer-right">
-            ${
-              !isInDoneCol && doneColId
-                ? `<button type="button" class="quick-done-btn" data-action="quick-done" data-card-id="${escapeHtml(card.id)}" title="ย้ายไปทำเสร็จแล้ว">✓ เสร็จ</button>`
-                : ""
-            }
+            ${!isInDoneCol && doneColId ? `<button type="button" class="quick-done-btn" data-action="quick-done" data-card-id="${escapeHtml(card.id)}" title="ย้ายไปเสร็จแล้ว">✓ เสร็จ</button>` : ""}
             <span>${escapeHtml(formatDateShort(card.updatedAt))}</span>
           </div>
         </div>
@@ -956,19 +1245,19 @@
   }
 
   function renderBoard() {
-    const doneColId = getDoneColumnId();
+    const board = getActiveBoard();
+    if (!board) return;
+
+    const doneColId = getDoneColumnId(board);
     const frag = document.createDocumentFragment();
 
-    state.columns.forEach((col, colIndex) => {
-      const colBoardCards = state.cards.filter((c) => c.columnId === col.id && cardBelongsToBoard(c, state.activeBoard));
-      const colCards = colBoardCards
-        .filter((c) => cardMatchesFilters(c))
-        .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
+    board.columns.forEach((col, colIndex) => {
+      const colRoleCards = board.cards.filter((c) => c.columnId === col.id && cardBelongsToRoleTab(c, workspace.activeRoleTab, board.useRoleTabs));
+      const colCards = colRoleCards.filter(cardMatchesFilters).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
 
       const section = document.createElement("section");
       section.className = "board-column";
       section.dataset.columnId = col.id;
-
       const isComposerOpen = openComposerColId === col.id;
 
       section.innerHTML = `
@@ -977,59 +1266,47 @@
           <div class="column-title-wrap">
             <span class="column-emoji">${escapeHtml(col.emoji || "📌")}</span>
             <h2 class="column-title" data-action="edit-col" data-col-id="${escapeHtml(col.id)}" title="คลิกเพื่อแก้ชื่อคอลัมน์">${escapeHtml(col.title)}</h2>
-            <span class="column-count">${hasActiveFilters() ? `${colCards.length}/${colBoardCards.length}` : colBoardCards.length}</span>
+            <span class="column-count">${hasActiveFilters() ? `${colCards.length}/${colRoleCards.length}` : colRoleCards.length}</span>
           </div>
           <div class="column-actions">
-            ${colIndex > 0 ? `<button type="button" class="col-icon-btn" data-action="move-col-left" data-col-id="${escapeHtml(col.id)}" title="ย้ายคอลัมน์ไปซ้าย">◀</button>` : ""}
-            ${colIndex < state.columns.length - 1 ? `<button type="button" class="col-icon-btn" data-action="move-col-right" data-col-id="${escapeHtml(col.id)}" title="ย้ายคอลัมน์ไปขวา">▶</button>` : ""}
+            ${colIndex > 0 ? `<button type="button" class="col-icon-btn" data-action="move-col-left" data-col-id="${escapeHtml(col.id)}" title="ย้ายซ้าย">◀</button>` : ""}
+            ${colIndex < board.columns.length - 1 ? `<button type="button" class="col-icon-btn" data-action="move-col-right" data-col-id="${escapeHtml(col.id)}" title="ย้ายขวา">▶</button>` : ""}
             <button type="button" class="col-icon-btn" data-action="edit-col" data-col-id="${escapeHtml(col.id)}" title="แก้ไขคอลัมน์">✎</button>
             <button type="button" class="col-icon-btn" data-action="delete-col" data-col-id="${escapeHtml(col.id)}" title="ลบคอลัมน์">✕</button>
           </div>
         </div>
-
         <div class="column-cards" data-dropzone="${escapeHtml(col.id)}">
           ${
             colCards.length > 0
-              ? colCards.map((card) => renderCardHtml(card, doneColId)).join("")
-              : `<div class="column-empty">${
-                  hasActiveFilters()
-                    ? "ไม่พบ Post-it ที่ตรงกับตัวกรอง"
-                    : "ยังไม่มีงานในคอลัมน์นี้ — ลากมาวางหรือกดเพิ่มด้านล่าง"
-                }</div>`
+              ? colCards.map((card) => renderCardHtml(card, doneColId, board.useRoleTabs)).join("")
+              : `<div class="column-empty">${hasActiveFilters() ? "ไม่พบ Post-it ที่ตรงกับตัวกรอง" : "ยังไม่มีงานในคอลัมน์นี้ — ลากมาวางหรือกดเพิ่มด้านล่าง"}</div>`
           }
         </div>
-
         <div class="column-footer">
           ${
             isComposerOpen
-              ? `
-            <div class="quick-composer note-${escapeHtml(composerSelectedColor)}" data-composer-col="${escapeHtml(col.id)}">
-              <textarea rows="2" placeholder="พิมพ์ชื่อระบบ / งาน แล้วกด Enter..." data-composer-input></textarea>
-              <div class="quick-composer-bar">
-                <div class="quick-colors">
-                  ${NOTE_COLORS.map(
-                    (c) =>
-                      `<button type="button" class="color-dot dot-${c.id} ${composerSelectedColor === c.id ? "active" : ""}" data-composer-color="${c.id}" title="สี${c.label}"></button>`
-                  ).join("")}
-                </div>
-                <div class="quick-actions">
-                  <button type="button" class="btn btn-ink-ghost" data-composer-cancel>ยกเลิก</button>
-                  <button type="button" class="btn btn-ink-primary" data-composer-submit>แปะ!</button>
-                </div>
-              </div>
-            </div>`
+              ? `<div class="quick-composer note-${escapeHtml(composerSelectedColor)}" data-composer-col="${escapeHtml(col.id)}">
+                  <textarea rows="2" placeholder="พิมพ์ชื่องาน แล้วกด Enter..." data-composer-input></textarea>
+                  <div class="quick-composer-bar">
+                    <div class="quick-colors">
+                      ${NOTE_COLORS.map((c) => `<button type="button" class="color-dot dot-${c.id} ${composerSelectedColor === c.id ? "active" : ""}" data-composer-color="${c.id}"></button>`).join("")}
+                    </div>
+                    <div class="quick-actions">
+                      <button type="button" class="btn btn-ink-ghost" data-composer-cancel>ยกเลิก</button>
+                      <button type="button" class="btn btn-ink-primary" data-composer-submit>แปะ!</button>
+                    </div>
+                  </div>
+                </div>`
               : `<button type="button" class="quick-add-trigger" data-action="open-composer" data-col-id="${escapeHtml(col.id)}"><span>＋</span> แปะ Post-it ในคอลัมน์นี้</button>`
           }
         </div>
       `;
-
       frag.appendChild(section);
     });
 
     const addColBtn = document.createElement("button");
     addColBtn.type = "button";
     addColBtn.className = "add-column-card";
-    addColBtn.id = "addColumnBtn";
     addColBtn.innerHTML = "<span>＋</span> เพิ่มคอลัมน์ใหม่";
     addColBtn.addEventListener("click", () => openColumnModal(null));
     frag.appendChild(addColBtn);
@@ -1046,12 +1323,13 @@
   }
 
   function renderAll() {
-    applyTheme(state.theme);
-    applyCompactMode(state.compactMode);
-    renderBoardSwitcher();
+    applyActiveBoardTheme();
+    renderSidebar();
     renderHeader();
+    renderRoleSwitcher();
     renderFilters();
     renderBoard();
+    updateSyncBadgeUI();
   }
 
   // =========================================================================
@@ -1063,9 +1341,7 @@
       (closest, child) => {
         const box = child.getBoundingClientRect();
         const offset = y - box.top - box.height / 2;
-        if (offset < 0 && offset > closest.offset) {
-          return { offset, element: child };
-        }
+        if (offset < 0 && offset > closest.offset) return { offset, element: child };
         return closest;
       },
       { offset: Number.NEGATIVE_INFINITY, element: null }
@@ -1078,17 +1354,13 @@
   }
 
   function bindDragAndDrop() {
-    const cards = els.boardColumns.querySelectorAll(".postit-card");
-    const dropzones = els.boardColumns.querySelectorAll("[data-dropzone]");
-
-    cards.forEach((cardEl) => {
+    els.boardColumns.querySelectorAll(".postit-card").forEach((cardEl) => {
       cardEl.addEventListener("dragstart", (e) => {
         draggedCardId = cardEl.dataset.cardId;
         cardEl.classList.add("dragging");
         e.dataTransfer.effectAllowed = "move";
         e.dataTransfer.setData("text/plain", draggedCardId);
       });
-
       cardEl.addEventListener("dragend", () => {
         cardEl.classList.remove("dragging");
         draggedCardId = null;
@@ -1096,113 +1368,84 @@
       });
     });
 
-    dropzones.forEach((zone) => {
+    els.boardColumns.querySelectorAll("[data-dropzone]").forEach((zone) => {
       zone.addEventListener("dragover", (e) => {
         e.preventDefault();
         if (!draggedCardId) return;
-
         const columnEl = zone.closest(".board-column");
-        document.querySelectorAll(".board-column.drag-over").forEach((c) => {
-          if (c !== columnEl) c.classList.remove("drag-over");
-        });
+        document.querySelectorAll(".board-column.drag-over").forEach((c) => { if (c !== columnEl) c.classList.remove("drag-over"); });
         columnEl.classList.add("drag-over");
-
         document.querySelectorAll(".drop-indicator").forEach((el) => el.remove());
         const indicator = document.createElement("div");
         indicator.className = "drop-indicator";
-
         const afterEl = getDragAfterElement(zone, e.clientY);
-        if (afterEl) {
-          zone.insertBefore(indicator, afterEl);
-        } else {
-          zone.appendChild(indicator);
-        }
+        if (afterEl) zone.insertBefore(indicator, afterEl);
+        else zone.appendChild(indicator);
       });
-
       zone.addEventListener("dragleave", (e) => {
-        if (!zone.contains(e.relatedTarget)) {
-          zone.closest(".board-column").classList.remove("drag-over");
-        }
+        if (!zone.contains(e.relatedTarget)) zone.closest(".board-column").classList.remove("drag-over");
       });
-
       zone.addEventListener("drop", (e) => {
         e.preventDefault();
         const cardId = draggedCardId || e.dataTransfer.getData("text/plain");
         const targetColId = zone.dataset.dropzone;
         const afterEl = getDragAfterElement(zone, e.clientY);
         const beforeCardId = afterEl ? afterEl.dataset.cardId : null;
-
         clearDropIndicators();
-        if (!cardId || !targetColId) return;
-        moveCard(cardId, targetColId, beforeCardId);
+        if (cardId && targetColId) moveCard(cardId, targetColId, beforeCardId);
       });
     });
   }
 
   function moveCard(cardId, targetColId, beforeCardId) {
-    const idx = state.cards.findIndex((c) => c.id === cardId);
+    const board = getActiveBoard();
+    if (!board) return;
+    const idx = board.cards.findIndex((c) => c.id === cardId);
     if (idx === -1) return;
 
-    const [card] = state.cards.splice(idx, 1);
+    const [card] = board.cards.splice(idx, 1);
     const oldColId = card.columnId;
     card.columnId = targetColId;
     card.updatedAt = todayIso();
 
     if (beforeCardId && beforeCardId !== cardId) {
-      const targetIdx = state.cards.findIndex((c) => c.id === beforeCardId);
-      if (targetIdx !== -1) {
-        state.cards.splice(targetIdx, 0, card);
-      } else {
-        state.cards.push(card);
-      }
+      const targetIdx = board.cards.findIndex((c) => c.id === beforeCardId);
+      if (targetIdx !== -1) board.cards.splice(targetIdx, 0, card);
+      else board.cards.push(card);
     } else {
-      state.cards.push(card);
+      board.cards.push(card);
     }
 
-    const targetCol = state.columns.find((c) => c.id === targetColId);
-    const moveAction =
-      oldColId !== targetColId && targetCol
-        ? `ย้าย "${card.title}" → ${targetCol.emoji} ${targetCol.title}`
-        : `จัดลำดับ "${card.title}"`;
-
-    saveState(moveAction);
+    const targetCol = board.columns.find((c) => c.id === targetColId);
+    const action = oldColId !== targetColId && targetCol ? `ย้าย "${card.title}" → ${targetCol.emoji} ${targetCol.title}` : `จัดลำดับ "${card.title}"`;
+    saveActiveBoard(action);
     renderAll();
-
-    if (oldColId !== targetColId && targetCol) {
-      showToast(`ย้ายไป "${targetCol.emoji} ${targetCol.title}" แล้ว`);
-    }
+    if (oldColId !== targetColId && targetCol) showToast(`ย้ายไป "${targetCol.emoji} ${targetCol.title}" แล้ว`);
   }
 
   // =========================================================================
-  // Big Post-it Modal (Dual-Mode: Reader View + Edit Form)
+  // Card Modal (Reader + Editor)
   // =========================================================================
   function renderModalColorPicker() {
     els.modalColorPicker.innerHTML = NOTE_COLORS.map(
-      (c) => `
-        <button
-          type="button"
-          class="color-dot dot-${c.id} ${modalState.color === c.id ? "active" : ""}"
-          data-modal-color="${c.id}"
-          title="สี${c.label}"
-          aria-label="เลือกสี${c.label}"
-        ></button>
-      `
+      (c) => `<button type="button" class="color-dot dot-${c.id} ${modalState.color === c.id ? "active" : ""}" data-modal-color="${c.id}" title="สี${c.label}"></button>`
     ).join("");
-
     NOTE_COLORS.forEach((c) => els.cardModal.classList.remove(`note-${c.id}`));
     els.cardModal.classList.add(`note-${modalState.color}`);
   }
 
   function populateColumnSelect(selectEl, selectedColId) {
-    selectEl.innerHTML = state.columns
+    const board = getActiveBoard();
+    if (!board) return;
+    selectEl.innerHTML = board.columns
       .map((c) => `<option value="${escapeHtml(c.id)}" ${c.id === selectedColId ? "selected" : ""}>${escapeHtml(c.emoji)} ${escapeHtml(c.title)}</option>`)
       .join("");
   }
 
   function renderDetailReader(card) {
+    const board = getActiveBoard();
     const owners = getCardOwners(card);
-    const col = state.columns.find((c) => c.id === card.columnId);
-
+    const col = board.columns.find((c) => c.id === card.columnId);
     const priorityLabel =
       card.priority === "high"
         ? `<span class="priority-badge priority-high">🔥 ด่วนมาก</span>`
@@ -1217,14 +1460,9 @@
       ${priorityLabel}
       ${card.updatedAt ? `<span class="cat-badge">📅 ${escapeHtml(card.updatedAt)}</span>` : ""}
     `;
-
     els.detailTitle.textContent = card.title || "";
+    els.detailResourceRow.innerHTML = card.resource ? `<span class="detail-resource-chip">📁 ${escapeHtml(card.resource)}</span>` : "";
 
-    els.detailResourceRow.innerHTML = card.resource
-      ? `<span class="detail-resource-chip">📁 ${escapeHtml(card.resource)}</span>`
-      : "";
-
-    // Role Split Boxes (Por UX/UI, Syn Backend/SQL, Moomin 3D/Model)
     const roleBoxes = [
       { key: "por", cls: "role-por", title: "🎨 หน้าที่ฝั่ง Por (UX / UI & Visual)", text: card.porRole },
       { key: "syn", cls: "role-syn", title: "⚙️ หน้าที่ฝั่ง Syn (Backend / SQL / Perf)", text: card.synRole },
@@ -1234,26 +1472,17 @@
     if (roleBoxes.length > 0) {
       els.detailRolesGrid.classList.remove("hidden");
       els.detailRolesGrid.innerHTML = roleBoxes
-        .map(
-          (r) => `
-          <div class="role-box ${r.cls}">
-            <div class="role-box-title">${r.title}</div>
-            <div class="role-box-text">${escapeHtml(r.text && r.text.trim() ? r.text : "—")}</div>
-          </div>
-        `
-        )
+        .map((r) => `<div class="role-box ${r.cls}"><div class="role-box-title">${r.title}</div><div class="role-box-text">${escapeHtml(r.text && r.text.trim() ? r.text : "—")}</div></div>`)
         .join("");
     } else {
       els.detailRolesGrid.classList.add("hidden");
-      els.detailRolesGrid.innerHTML = "";
     }
 
     els.detailDescription.textContent = card.description || "ยังไม่มีรายละเอียดเพิ่มเติม";
 
-    // Technical Specs 2x2 Grid
     const specs = [
-      { label: "⌨️ คำสั่ง & ปุ่มลัด (Commands / Keybinds)", value: card.commands, mono: true },
-      { label: "🗄️ ฐานข้อมูล / แคช (SQL / Storage)", value: card.database, mono: true },
+      { label: "⌨️ คำสั่ง & ปุ่มลัด", value: card.commands, mono: true },
+      { label: "🗄️ ฐานข้อมูล / แคช (SQL)", value: card.database, mono: true },
       { label: "⚡ Performance & Security", value: card.perfSecurity, mono: false },
       { label: "🔌 Exports & การเชื่อมโยง", value: card.exports, mono: true }
     ].filter((s) => s.value && s.value.trim());
@@ -1261,42 +1490,21 @@
     if (specs.length > 0) {
       els.detailSpecsGrid.classList.remove("hidden");
       els.detailSpecsGrid.innerHTML = specs
-        .map(
-          (s) => `
-          <div class="spec-card">
-            <div class="spec-card-label">${s.label}</div>
-            <div class="spec-card-value ${s.mono ? "mono" : ""}">${escapeHtml(s.value)}</div>
-          </div>
-        `
-        )
+        .map((s) => `<div class="spec-card"><div class="spec-card-label">${s.label}</div><div class="spec-card-value ${s.mono ? "mono" : ""}">${escapeHtml(s.value)}</div></div>`)
         .join("");
     } else {
       els.detailSpecsGrid.classList.add("hidden");
-      els.detailSpecsGrid.innerHTML = "";
     }
 
-    // Live Checklist in Reader Mode
     const list = Array.isArray(card.checklist) ? card.checklist : [];
     const done = list.filter((i) => i.done).length;
     const pct = list.length ? Math.round((done / list.length) * 100) : 0;
-
     els.detailChecklistSummary.textContent = `${done} / ${list.length}`;
     els.detailChecklistFill.style.width = `${pct}%`;
-
-    if (list.length === 0) {
-      els.detailChecklistItems.innerHTML = `<li style="font-size:0.8rem; opacity:0.6; padding:4px 2px;">ยังไม่มีรายการย่อย (กด "แก้ไขข้อมูล" เพื่อเพิ่ม)</li>`;
-    } else {
-      els.detailChecklistItems.innerHTML = list
-        .map(
-          (item, idx) => `
-          <li class="checklist-item ${item.done ? "done" : ""}">
-            <input type="checkbox" data-reader-ck="${idx}" ${item.done ? "checked" : ""} />
-            <span>${escapeHtml(item.text)}</span>
-          </li>
-        `
-        )
-        .join("");
-    }
+    els.detailChecklistItems.innerHTML =
+      list.length === 0
+        ? `<li style="font-size:0.8rem; opacity:0.6; padding:4px 2px;">ยังไม่มีรายการย่อย</li>`
+        : list.map((item, idx) => `<li class="checklist-item ${item.done ? "done" : ""}"><input type="checkbox" data-reader-ck="${idx}" ${item.done ? "checked" : ""} /><span>${escapeHtml(item.text)}</span></li>`).join("");
 
     populateColumnSelect(els.detailQuickMoveSelect, card.columnId);
   }
@@ -1305,49 +1513,43 @@
     const list = modalState.checklist;
     const done = list.filter((i) => i.done).length;
     const pct = list.length ? Math.round((done / list.length) * 100) : 0;
-
     els.modalChecklistSummary.textContent = `${done} / ${list.length}`;
     els.modalChecklistFill.style.width = `${pct}%`;
-
-    if (list.length === 0) {
-      els.modalChecklistItems.innerHTML = `<li style="font-size:0.8rem; opacity:0.6; padding:4px 2px;">ยังไม่มีรายการย่อย — พิมพ์ด้านล่างเพื่อเพิ่ม</li>`;
-      return;
-    }
-
-    els.modalChecklistItems.innerHTML = list
-      .map(
-        (item, idx) => `
-        <li class="checklist-item ${item.done ? "done" : ""}">
-          <input type="checkbox" data-ck-toggle="${idx}" ${item.done ? "checked" : ""} />
-          <span>${escapeHtml(item.text)}</span>
-          <button type="button" class="checklist-remove-btn" data-ck-remove="${idx}" title="ลบรายการนี้">✕</button>
-        </li>
-      `
-      )
-      .join("");
+    els.modalChecklistItems.innerHTML =
+      list.length === 0
+        ? `<li style="font-size:0.8rem; opacity:0.6; padding:4px 2px;">ยังไม่มีรายการย่อย — พิมพ์ด้านล่างเพื่อเพิ่ม</li>`
+        : list
+            .map(
+              (item, idx) =>
+                `<li class="checklist-item ${item.done ? "done" : ""}"><input type="checkbox" data-ck-toggle="${idx}" ${item.done ? "checked" : ""} /><span>${escapeHtml(item.text)}</span><button type="button" class="checklist-remove-btn" data-ck-remove="${idx}">✕</button></li>`
+            )
+            .join("");
   }
 
   function setOwnerCheckboxes(owners) {
     const set = new Set(owners);
-    els.cardOwnerCheckboxes.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
-      cb.checked = set.has(cb.value);
-    });
+    els.cardOwnerCheckboxes.querySelectorAll('input[type="checkbox"]').forEach((cb) => { cb.checked = set.has(cb.value); });
   }
 
   function getSelectedOwnersFromForm() {
-    const checked = [];
-    els.cardOwnerCheckboxes.querySelectorAll('input[type="checkbox"]:checked').forEach((cb) => {
-      checked.push(cb.value);
-    });
-    return checked.length > 0 ? checked : ["por", "syn"];
+    const out = [];
+    els.cardOwnerCheckboxes.querySelectorAll('input[type="checkbox"]:checked').forEach((cb) => out.push(cb.value));
+    return out.length > 0 ? out : ["por", "syn"];
   }
 
-  function getDefaultOwnersForActiveBoard() {
-    if (OWNER_META[state.activeBoard]) return [state.activeBoard];
+  function getDefaultOwners() {
+    if (OWNER_META[workspace.activeRoleTab]) return [workspace.activeRoleTab];
+    if (currentUser) {
+      const n = currentUser.displayName.toLowerCase();
+      if (n.includes("por")) return ["por"];
+      if (n.includes("syn")) return ["syn"];
+      if (n.includes("moomin")) return ["moomin"];
+    }
     return ["por", "syn"];
   }
 
   function fillEditFormFromCard(card, defaultColId) {
+    const board = getActiveBoard();
     if (card) {
       els.cardIdInput.value = card.id;
       els.cardTitleInput.value = card.title || "";
@@ -1367,10 +1569,10 @@
       els.cardDescInput.value = card.description || "";
       els.modalDeleteBtn.classList.remove("hidden");
     } else {
-      const targetCol = defaultColId || (state.columns[0] && state.columns[0].id) || "";
+      const targetCol = defaultColId || (board && board.columns[0] && board.columns[0].id) || "";
       els.cardIdInput.value = "";
       els.cardTitleInput.value = "";
-      setOwnerCheckboxes(getDefaultOwnersForActiveBoard());
+      setOwnerCheckboxes(getDefaultOwners());
       populateColumnSelect(els.cardColumnSelect, targetCol);
       els.cardCategoryInput.value = "";
       els.cardResourceInput.value = "";
@@ -1393,70 +1595,186 @@
   function syncModalModeUI() {
     const isRead = modalState.view === "read";
     const isCreate = modalState.view === "create";
-
     els.cardDetailView.classList.toggle("hidden", !isRead);
     els.cardForm.classList.toggle("hidden", isRead);
-
     els.modalHeading.textContent = isCreate ? "แปะ Post-it ใหม่" : isRead ? "รายละเอียดระบบ" : "แก้ไข Post-it";
     els.modalModeToggleBtn.classList.toggle("hidden", isCreate);
     els.modalModeToggleBtn.textContent = isRead ? "✏️ แก้ไข" : "📖 ดูแบบอ่าน";
     els.modalDuplicateBtn.classList.toggle("hidden", isCreate);
     els.modalPinBtn.classList.toggle("active", modalState.pinned);
-
     renderModalColorPicker();
   }
 
   function openCardModal(cardId, mode, defaultColId) {
-    const existing = cardId ? state.cards.find((c) => c.id === cardId) : null;
-
+    const board = getActiveBoard();
+    const existing = cardId && board ? board.cards.find((c) => c.id === cardId) : null;
     if (existing) {
-      modalState = {
-        cardId: existing.id,
-        view: mode === "edit" ? "edit" : "read",
-        color: existing.color || "yellow",
-        pinned: !!existing.pinned,
-        checklist: deepClone(existing.checklist || [])
-      };
+      modalState = { cardId: existing.id, view: mode === "edit" ? "edit" : "read", color: existing.color || "yellow", pinned: !!existing.pinned, checklist: deepClone(existing.checklist || []) };
       renderDetailReader(existing);
       fillEditFormFromCard(existing);
     } else {
-      modalState = {
-        cardId: null,
-        view: "create",
-        color: NOTE_COLORS[Math.floor(Math.random() * NOTE_COLORS.length)].id,
-        pinned: false,
-        checklist: []
-      };
+      modalState = { cardId: null, view: "create", color: NOTE_COLORS[Math.floor(Math.random() * NOTE_COLORS.length)].id, pinned: false, checklist: [] };
       fillEditFormFromCard(null, defaultColId);
     }
-
     syncModalModeUI();
     els.cardModalBackdrop.classList.remove("hidden");
     els.cardModal.scrollTop = 0;
-
-    if (modalState.view !== "read") {
-      setTimeout(() => els.cardTitleInput.focus(), 40);
-    }
+    if (modalState.view !== "read") setTimeout(() => els.cardTitleInput.focus(), 40);
   }
 
   function closeCardModal() {
     els.cardModalBackdrop.classList.add("hidden");
   }
 
-  function addChecklistItemFromInput() {
-    const text = els.newChecklistInput.value.trim();
-    if (!text) return;
-    modalState.checklist.push({ id: uid("ck"), text, done: false });
-    els.newChecklistInput.value = "";
-    renderEditChecklist();
-    els.newChecklistInput.focus();
+  // =========================================================================
+  // Multi-Board CRUD, Join & Members Modals
+  // =========================================================================
+  function openBoardModal(boardToEdit) {
+    const editing = !!boardToEdit;
+    els.boardModalTitle.textContent = editing ? "✎ ตั้งค่าบอร์ด" : "＋ สร้างบอร์ดใหม่";
+    els.editBoardIdInput.value = editing ? boardToEdit.id : "";
+    els.newBoardTitleInput.value = editing ? boardToEdit.title : "";
+    els.newBoardSubtitleInput.value = editing ? boardToEdit.subtitle || "" : "";
+    const icon = editing ? boardToEdit.icon || "📌" : "🚀";
+    els.newBoardIconInput.value = icon;
+    els.boardEmojiPicker.querySelectorAll(".emoji-opt").forEach((b) => b.classList.toggle("active", b.dataset.emoji === icon));
+    els.boardTemplateField.classList.toggle("hidden", editing);
+    populateThemeSelect(els.newBoardThemeSelect, editing ? boardToEdit.themeId : "studio");
+    els.newBoardRoleTabsInput.checked = editing ? !!boardToEdit.useRoleTabs : true;
+    els.deleteBoardBtn.classList.toggle("hidden", !editing || workspace.boards.length <= 1);
+    els.boardModalBackdrop.classList.remove("hidden");
+    setTimeout(() => els.newBoardTitleInput.focus(), 40);
+  }
+
+  function closeBoardModal() {
+    els.boardModalBackdrop.classList.add("hidden");
+  }
+
+  async function selectBoardById(boardId) {
+    if (!workspace.boards.some((b) => b.id === boardId)) return;
+    workspace.activeBoardId = boardId;
+    workspace.activeRoleTab = "all";
+    filters = { query: "", category: "all", color: "all" };
+    els.searchInput.value = "";
+    openComposerColId = null;
+    saveLocalWorkspace();
+    closeMobileSidebar();
+    if (currentUser && currentUser.isCloud) {
+      await subscribeActiveCloudBoard();
+    }
+    renderAll();
+  }
+
+  function openMembersModal() {
+    const board = getActiveBoard();
+    if (!board) return;
+    els.shareInviteCodeText.textContent = board.inviteCode || "RRC-TEAM";
+    const members = Array.isArray(board.members) && board.members.length
+      ? board.members
+      : currentUser
+      ? [{ userId: currentUser.id, displayName: currentUser.displayName, role: "owner", roleTag: currentUser.roleTag, avatarEmoji: currentUser.avatarEmoji }]
+      : [];
+
+    els.membersList.innerHTML = members
+      .map(
+        (m) => `
+        <div class="member-row">
+          <div class="member-left">
+            <span style="font-size:1.15rem">${escapeHtml(m.avatarEmoji || "✨")}</span>
+            <div>
+              <strong>${escapeHtml(m.displayName)}</strong>
+              <div style="font-size:0.74rem; opacity:0.7">${escapeHtml(m.roleTag || "Member")}</div>
+            </div>
+          </div>
+          <span class="member-badge">${m.role === "owner" ? "👑 Owner" : m.role === "viewer" ? "👁️ Viewer" : "✏️ Editor"}</span>
+        </div>
+      `
+      )
+      .join("");
+
+    els.membersModalBackdrop.classList.remove("hidden");
   }
 
   // =========================================================================
-  // Column Modal
+  // Theme Studio Side Drawer (Live Preview!)
+  // =========================================================================
+  function getBuilderConfigFromInputs() {
+    return {
+      emoji: els.ctEmojiInput.value.trim() || "🎨",
+      bg1: els.ctBg1Input.value,
+      bg2: els.ctBg2Input.value,
+      pattern: themeBuilderState.pattern,
+      columnBg: els.ctColBgInput.value,
+      columnAlpha: Number(els.ctColAlphaInput.value) / 100,
+      accent: els.ctAccentInput.value,
+      tone: themeBuilderState.tone
+    };
+  }
+
+  function previewBuilderThemeLive() {
+    els.ctAlphaVal.textContent = els.ctColAlphaInput.value + "%";
+    THEME_ENGINE.applyThemeConfig(getBuilderConfigFromInputs(), "preview");
+  }
+
+  function renderThemeSwatches() {
+    const board = getActiveBoard();
+    const activeThemeId = board ? board.themeId : "studio";
+    const all = getAllThemes();
+
+    els.themeSwatchGrid.innerHTML = all
+      .map((t) => {
+        const cfg = t.config;
+        const grad = `linear-gradient(135deg, ${cfg.bg1} 0%, ${cfg.bg2 || cfg.bg1} 100%)`;
+        return `
+          <div class="theme-swatch-card ${t.id === activeThemeId ? "active" : ""}" data-apply-theme="${escapeHtml(t.id)}" role="button" tabindex="0">
+            <div class="theme-swatch-preview" style="background: ${grad}">
+              <span class="theme-swatch-accent" style="background: ${cfg.accent}"></span>
+            </div>
+            <div class="theme-swatch-name">
+              <span>${escapeHtml(t.emoji || "🎨")} ${escapeHtml(t.name)}</span>
+              ${!t.builtin ? `<button type="button" class="theme-delete-btn" data-delete-theme="${escapeHtml(t.id)}" title="ลบธีมนี้">✕</button>` : ""}
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  function openThemeStudio() {
+    const board = getActiveBoard();
+    themeBuilderState.originalThemeId = board ? board.themeId : "studio";
+    const current = getThemeById(themeBuilderState.originalThemeId);
+
+    els.ctIdInput.value = "";
+    els.ctNameInput.value = "";
+    els.ctEmojiInput.value = "🎨";
+    els.ctBg1Input.value = current.config.bg1;
+    els.ctBg2Input.value = current.config.bg2 || current.config.bg1;
+    els.ctAccentInput.value = current.config.accent;
+    els.ctColBgInput.value = current.config.columnBg;
+    els.ctColAlphaInput.value = Math.round((current.config.columnAlpha || 0.78) * 100);
+    els.ctAlphaVal.textContent = els.ctColAlphaInput.value + "%";
+    themeBuilderState.pattern = current.config.pattern || "dots";
+    themeBuilderState.tone = current.config.tone || "light";
+
+    els.ctPatternPills.querySelectorAll(".pat-pill").forEach((b) => b.classList.toggle("active", b.dataset.pat === themeBuilderState.pattern));
+    els.ctTonePills.querySelectorAll(".pat-pill").forEach((b) => b.classList.toggle("active", b.dataset.tone === themeBuilderState.tone));
+
+    renderThemeSwatches();
+    els.themeStudioBackdrop.classList.remove("hidden");
+  }
+
+  function closeThemeStudio() {
+    els.themeStudioBackdrop.classList.add("hidden");
+    applyActiveBoardTheme();
+  }
+
+  // =========================================================================
+  // Column Modal, Activity Feed & Cloud Modal
   // =========================================================================
   function openColumnModal(colId) {
-    const existing = colId ? state.columns.find((c) => c.id === colId) : null;
+    const board = getActiveBoard();
+    const existing = colId && board ? board.columns.find((c) => c.id === colId) : null;
     if (existing) {
       els.columnModalTitle.textContent = "แก้ไขคอลัมน์";
       els.columnIdInput.value = existing.id;
@@ -1474,35 +1792,74 @@
     setTimeout(() => els.columnTitleInput.focus(), 40);
   }
 
-  function closeColumnModal() {
-    els.columnModalBackdrop.classList.add("hidden");
+  function renderActivityList() {
+    const board = getActiveBoard();
+    const list = board && Array.isArray(board.activities) ? board.activities : [];
+    if (!list.length) {
+      els.activityList.innerHTML = `<div class="activity-empty">ยังไม่มีประวัติการแก้ไขในบอร์ดนี้</div>`;
+      return;
+    }
+    els.activityList.innerHTML = list
+      .map(
+        (item) => `
+        <div class="activity-item">
+          <div class="activity-top">
+            <span class="activity-actor">${escapeHtml(item.actor || "Team")}</span>
+            <span class="activity-time">${escapeHtml(formatRelativeTime(item.created_at))}</span>
+          </div>
+          <div class="activity-action">${escapeHtml(item.action || "")}</div>
+        </div>
+      `
+      )
+      .join("");
+  }
+
+  function openSyncModal() {
+    const cfg = getEffectiveCloudConfig();
+    els.syncUrlInput.value = cfg.url;
+    els.syncKeyInput.value = cfg.anonKey;
+    els.syncStatusBox.classList.remove("ok", "warn");
+
+    if (cfg.url && cfg.anonKey) {
+      els.syncStatusBox.classList.add("ok");
+      els.syncStatusBox.innerHTML = `<strong>เชื่อมต่อ Supabase Cloud อยู่แล้ว</strong><br/>URL: <code>${escapeHtml(cfg.url)}</code>`;
+      els.syncDisconnectBtn.classList.remove("hidden");
+    } else {
+      els.syncStatusBox.classList.add("warn");
+      els.syncStatusBox.innerHTML = `<strong>กำลังทำงานในโหมด Local</strong><br/>วาง Project URL และ Anon Key จาก Supabase เพื่อเปิดระบบ Login/Register &amp; ซิงค์ทีม Real-time ข้ามเครื่อง`;
+      els.syncDisconnectBtn.classList.add("hidden");
+    }
+    els.syncModalBackdrop.classList.remove("hidden");
+  }
+
+  function closeMobileSidebar() {
+    els.appShell.classList.remove("sidebar-mobile-open");
+    els.sidebarOverlay.classList.add("hidden");
   }
 
   // =========================================================================
   // Quick Composer
   // =========================================================================
   function submitQuickComposer(colId) {
+    const board = getActiveBoard();
     const input = els.boardColumns.querySelector(`[data-composer-col="${colId}"] [data-composer-input]`);
-    if (!input) return;
+    if (!input || !board) return;
     const title = input.value.trim();
     if (!title) {
       openComposerColId = null;
       renderBoard();
       return;
     }
-
-    const defaultOwners = getDefaultOwnersForActiveBoard();
-    const ownerNames = defaultOwners.map((k) => OWNER_META[k].short).join(" × ");
-
-    state.cards.push({
+    const owners = getDefaultOwners();
+    board.cards.push({
       id: uid("card"),
       columnId: colId,
-      owners: defaultOwners,
+      owners,
       title,
       description: "",
-      porRole: defaultOwners.includes("por") ? "ออกแบบและพัฒนา UX / UI" : "",
-      synRole: defaultOwners.includes("syn") ? "ดูแล Backend / SQL / Performance" : "",
-      moominRole: defaultOwners.includes("moomin") ? "ปั้นและจัดการ 3D Asset & Model" : "",
+      porRole: "",
+      synRole: "",
+      moominRole: "",
       commands: "",
       database: "",
       perfSecurity: "",
@@ -1516,125 +1873,111 @@
       checklist: [],
       updatedAt: todayIso()
     });
-
     openComposerColId = null;
-    saveState(`แปะ Post-it ใหม่: "${title}"`);
+    saveActiveBoard(`แปะ Post-it ใหม่: "${title}"`);
     renderAll();
-    showToast(`แปะ Post-it ลงบอร์ด ${ownerNames} เรียบร้อย 📌`);
+    showToast("แปะ Post-it ใหม่เรียบร้อย 📌");
   }
 
   // =========================================================================
-  // Event Bindings
+  // Event Listeners
   // =========================================================================
   function bindEvents() {
-    // Board Switcher Tabs (local personal view preference)
-    els.boardTabs.addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-board-switch]");
-      if (!btn) return;
-      state.activeBoard = btn.dataset.boardSwitch;
-      openComposerColId = null;
-      saveState("", true);
-      renderAll();
-    });
-
-    // Editable Board Title
-    els.boardTitle.addEventListener("blur", () => {
-      const next = els.boardTitle.textContent.trim() || "Reruncommu Dev Board";
-      els.boardTitle.textContent = next;
-      if (state.boardTitle !== next) {
-        state.boardTitle = next;
-        saveState(`เปลี่ยนชื่อบอร์ดเป็น "${next}"`);
-      }
-    });
-    els.boardTitle.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        els.boardTitle.blur();
-      }
-    });
-
-    // Theme Buttons (local personal preference)
-    els.themeBtns.forEach((btn) => {
+    // Auth Tabs
+    document.querySelectorAll("[data-auth-tab]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        applyTheme(btn.dataset.themeChoice);
-        saveState("", true);
+        const tab = btn.dataset.authTab;
+        document.querySelectorAll("[data-auth-tab]").forEach((b) => b.classList.toggle("active", b === btn));
+        els.loginForm.classList.toggle("hidden", tab !== "login");
+        els.registerForm.classList.toggle("hidden", tab !== "register");
+        setAuthError("");
       });
     });
 
-    // Sync Pill & Sync Modal Triggers
-    els.saveStatus.addEventListener("click", openSyncModal);
-    els.openSyncModalBtn.addEventListener("click", () => {
-      els.toolsDropdown.classList.remove("open");
-      openSyncModal();
-    });
-    els.syncModalClose.addEventListener("click", closeSyncModal);
-    els.syncCancelBtn.addEventListener("click", closeSyncModal);
-    els.syncModalBackdrop.addEventListener("click", (e) => {
-      if (e.target === els.syncModalBackdrop) closeSyncModal();
+    els.regRolePresets.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-role-preset]");
+      if (!btn) return;
+      const [roleTag, avatarEmoji, avatarColor] = btn.dataset.rolePreset.split("|");
+      regSelectedRole = { roleTag, avatarEmoji, avatarColor };
+      els.regRolePresets.querySelectorAll(".role-preset").forEach((b) => b.classList.toggle("active", b === btn));
     });
 
-    els.identityPills.addEventListener("click", (e) => {
-      const pill = e.target.closest("[data-pick-actor]");
-      if (!pill) return;
-      els.syncActorInput.value = pill.dataset.pickActor;
-      els.identityPills.querySelectorAll(".id-pill").forEach((b) => {
-        b.classList.toggle("active", b === pill);
-      });
+    els.loginForm.addEventListener("submit", handleLoginSubmit);
+    els.registerForm.addEventListener("submit", handleRegisterSubmit);
+    els.quickDemoBox.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-quick-login]");
+      if (btn) handleLocalQuickLogin(btn.dataset.quickLogin);
     });
+    els.authOpenCloudBtn.addEventListener("click", openSyncModal);
 
-    els.syncForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const fileCfg = window.RRC_SUPABASE_CONFIG || {};
-      const inputUrl = els.syncUrlInput.value.trim().replace(/\/+$/, "");
-      const inputKey = els.syncKeyInput.value.trim();
-      const inputBoardId = els.syncBoardIdInput.value.trim() || "main";
-
-      syncPrefs.actor = els.syncActorInput.value.trim() || "Team";
-      syncPrefs.pin = els.syncPinInput.value;
-      // Only store overrides if different from file config
-      syncPrefs.url = inputUrl !== (fileCfg.url || "").trim().replace(/\/+$/, "") ? inputUrl : "";
-      syncPrefs.anonKey = inputKey !== (fileCfg.anonKey || "").trim() ? inputKey : "";
-      syncPrefs.boardId = inputBoardId !== (fileCfg.boardId || "main").trim() ? inputBoardId : "";
-      saveSyncPrefs();
-
-      await initSupabaseSync(true);
-      renderSyncStatusBox();
-
-      if (remoteSync.connected && (!remoteSync.pinRequired || remoteSync.pinVerified)) {
-        closeSyncModal();
-      } else if (remoteSync.pinRequired && !remoteSync.pinVerified) {
-        showToast("🔒 Team PIN ไม่ถูกต้อง ลองใหม่อีกครั้ง");
+    // Sidebar Toggle & Actions
+    els.sidebarToggleBtn.addEventListener("click", () => {
+      if (window.innerWidth <= 960) {
+        const open = els.appShell.classList.toggle("sidebar-mobile-open");
+        els.sidebarOverlay.classList.toggle("hidden", !open);
+      } else {
+        workspace.sidebarCollapsed = !workspace.sidebarCollapsed;
+        saveLocalWorkspace();
+        els.appShell.classList.toggle("sidebar-collapsed", workspace.sidebarCollapsed);
       }
     });
+    els.sidebarCloseBtn.addEventListener("click", () => {
+      if (window.innerWidth <= 960) closeMobileSidebar();
+      else {
+        workspace.sidebarCollapsed = true;
+        saveLocalWorkspace();
+        els.appShell.classList.add("sidebar-collapsed");
+      }
+    });
+    els.sidebarOverlay.addEventListener("click", closeMobileSidebar);
 
-    els.syncForcePushBtn.addEventListener("click", () => {
-      if (!confirm("ส่งข้อมูลบอร์ดบนหน้าจอนี้ขึ้นทับข้อมูลบน Supabase Cloud ใช่ไหม?")) return;
-      pushBoardToSupabase("ซิงค์ข้อมูลบอร์ดทั้งหมดขึ้น Cloud", true);
-      showToast("กำลังส่งข้อมูลขึ้น Supabase Cloud ⬆️");
-    });
-
-    // Activity Feed Modal
-    els.openActivityBtn.addEventListener("click", () => {
-      renderActivityList();
-      els.activityModalBackdrop.classList.remove("hidden");
-    });
-    els.activityModalClose.addEventListener("click", () => {
-      els.activityModalBackdrop.classList.add("hidden");
-    });
-    els.activityModalBackdrop.addEventListener("click", (e) => {
-      if (e.target === els.activityModalBackdrop) els.activityModalBackdrop.classList.add("hidden");
+    els.sidebarBoardList.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-select-board]");
+      if (btn) selectBoardById(btn.dataset.selectBoard);
     });
 
-    // Top "New Card" button
+    els.sidebarQuickAddBoard.addEventListener("click", () => openBoardModal(null));
+    els.openCreateBoardBtn.addEventListener("click", () => openBoardModal(null));
+    els.openJoinBoardBtn.addEventListener("click", () => {
+      els.joinCodeInput.value = "";
+      els.joinBoardBackdrop.classList.remove("hidden");
+      setTimeout(() => els.joinCodeInput.focus(), 40);
+    });
+    els.sidebarThemeStudioBtn.addEventListener("click", () => { closeMobileSidebar(); openThemeStudio(); });
+    els.topThemeStudioBtn.addEventListener("click", openThemeStudio);
+    els.sidebarMembersBtn.addEventListener("click", () => { closeMobileSidebar(); openMembersModal(); });
+    els.topShareBtn.addEventListener("click", openMembersModal);
+    els.sidebarActivityBtn.addEventListener("click", () => { closeMobileSidebar(); renderActivityList(); els.activityModalBackdrop.classList.remove("hidden"); });
+    els.sidebarCloudBtn.addEventListener("click", () => { closeMobileSidebar(); openSyncModal(); });
+    els.logoutBtn.addEventListener("click", handleLogout);
+
+    // Topbar Board Controls
+    els.activeBoardIconBtn.addEventListener("click", () => openBoardModal(getActiveBoard()));
+    els.editCurrentBoardBtn.addEventListener("click", () => { els.toolsDropdown.classList.remove("open"); openBoardModal(getActiveBoard()); });
+    els.saveStatus.addEventListener("click", openSyncModal);
+    els.openSyncModalBtn.addEventListener("click", () => { els.toolsDropdown.classList.remove("open"); openSyncModal(); });
+    els.openActivityBtn.addEventListener("click", () => { els.toolsDropdown.classList.remove("open"); renderActivityList(); els.activityModalBackdrop.classList.remove("hidden"); });
     els.openNewCardBtn.addEventListener("click", () => openCardModal(null, "create"));
 
-    // Tools Dropdown
+    els.boardTitle.addEventListener("blur", () => {
+      const board = getActiveBoard();
+      if (!board) return;
+      const next = els.boardTitle.textContent.trim() || "Untitled Board";
+      els.boardTitle.textContent = next;
+      if (board.title !== next) {
+        board.title = next;
+        saveActiveBoard(`เปลี่ยนชื่อบอร์ดเป็น "${next}"`);
+        renderSidebar();
+      }
+    });
+    els.boardTitle.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); els.boardTitle.blur(); } });
+
+    // Dropdown Menu
     els.toolsMenuBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       const open = els.toolsDropdown.classList.toggle("open");
       els.toolsMenuBtn.setAttribute("aria-expanded", String(open));
     });
-
     document.addEventListener("click", (e) => {
       if (!els.toolsDropdown.contains(e.target)) {
         els.toolsDropdown.classList.remove("open");
@@ -1645,14 +1988,16 @@
     // Export / Import / Reset / Clear
     els.exportJsonBtn.addEventListener("click", () => {
       els.toolsDropdown.classList.remove("open");
-      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+      const board = getActiveBoard();
+      if (!board) return;
+      const blob = new Blob([JSON.stringify(board, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `rrc-dev-board-${todayIso()}.json`;
+      a.download = `${board.id}-${todayIso()}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      showToast("ส่งออกไฟล์ JSON เรียบร้อย 💾");
+      showToast("ส่งออกบอร์ดเป็น JSON แล้ว 💾");
     });
 
     els.importJsonBtn.addEventListener("click", () => {
@@ -1669,13 +2014,15 @@
         try {
           const parsed = JSON.parse(String(reader.result));
           if (!parsed || !Array.isArray(parsed.columns) || !Array.isArray(parsed.cards)) throw new Error("Invalid");
-          if (!parsed.activeBoard) parsed.activeBoard = "all";
-          state = parsed;
-          saveState("นำเข้าข้อมูลบอร์ดจากไฟล์ JSON");
+          const board = getActiveBoard();
+          board.columns = parsed.columns;
+          board.cards = parsed.cards;
+          if (parsed.title || parsed.boardTitle) board.title = parsed.title || parsed.boardTitle;
+          saveActiveBoard("นำเข้าข้อมูลบอร์ดจากไฟล์ JSON");
           renderAll();
-          showToast("นำเข้าบอร์ดจากไฟล์ JSON สำเร็จ 📂");
+          showToast("นำเข้าบอร์ดจาก JSON สำเร็จ 📂");
         } catch (err) {
-          alert("ไฟล์ JSON ไม่ถูกต้อง กรุณาเลือกไฟล์ที่ส่งออกจากบอร์ดนี้");
+          alert("ไฟล์ JSON ไม่ถูกต้อง");
         }
       };
       reader.readAsText(file);
@@ -1683,31 +2030,38 @@
 
     els.resetDefaultBtn.addEventListener("click", () => {
       els.toolsDropdown.classList.remove("open");
-      if (!confirm("ต้องการรีเซ็ตบอร์ดกลับเป็นรายการระบบเริ่มต้นจาก Workspace ใช่ไหม?")) return;
-      state = deepClone(window.RRC_DEFAULT_BOARD);
-      filters = { query: "", category: "all", color: "all" };
-      els.searchInput.value = "";
-      saveState("รีเซ็ตบอร์ดเป็นรายการเริ่มต้นจาก Workspace");
+      if (!confirm("รีเซ็ตบอร์ดปัจจุบันกลับเป็นรายการระบบ Reruncommu 53 ระบบเริ่มต้นใช่ไหม?")) return;
+      const board = getActiveBoard();
+      const def = createDefaultMainBoard();
+      board.columns = def.columns;
+      board.cards = def.cards;
+      board.useRoleTabs = true;
+      saveActiveBoard("รีเซ็ตบอร์ดเป็นข้อมูลเริ่มต้นจาก Workspace");
       renderAll();
-      showToast("รีเซ็ตเป็นรายการระบบเริ่มต้นแล้ว 🔄");
+      showToast("รีเซ็ตข้อมูลเริ่มต้นแล้ว 🔄");
     });
 
     els.clearBoardBtn.addEventListener("click", () => {
       els.toolsDropdown.classList.remove("open");
-      if (!confirm("ต้องการลบ Post-it ทั้งหมดบนบอร์ดเพื่อเริ่มจดใหม่เองใช่ไหม?")) return;
-      state.cards = [];
-      saveState("ล้าง Post-it ทั้งหมดบนบอร์ด");
+      if (!confirm("ลบ Post-it ทั้งหมดในบอร์ดนี้ใช่ไหม?")) return;
+      const board = getActiveBoard();
+      board.cards = [];
+      saveActiveBoard("ล้าง Post-it ทั้งหมดในบอร์ด");
       renderAll();
       showToast("ล้าง Post-it ทั้งหมดแล้ว 🗑️");
     });
 
-    // Search & Filters
-    els.searchInput.addEventListener("input", () => {
-      filters.query = els.searchInput.value;
-      renderFilters();
-      renderBoard();
+    // Role Switcher & Filters
+    els.boardTabs.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-board-switch]");
+      if (!btn) return;
+      workspace.activeRoleTab = btn.dataset.boardSwitch;
+      openComposerColId = null;
+      saveLocalWorkspace();
+      renderAll();
     });
 
+    els.searchInput.addEventListener("input", () => { filters.query = els.searchInput.value; renderFilters(); renderBoard(); });
     els.categoryFilters.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-cat]");
       if (!btn) return;
@@ -1715,32 +2069,30 @@
       renderFilters();
       renderBoard();
     });
-
     els.colorFilters.addEventListener("click", (e) => {
       const dot = e.target.closest("[data-color-filter]");
       if (!dot) return;
-      const c = dot.dataset.colorFilter;
-      filters.color = filters.color === c ? "all" : c;
+      filters.color = filters.color === dot.dataset.colorFilter ? "all" : dot.dataset.colorFilter;
       renderFilters();
       renderBoard();
     });
-
     els.clearFiltersBtn.addEventListener("click", () => {
       filters = { query: "", category: "all", color: "all" };
       els.searchInput.value = "";
       renderFilters();
       renderBoard();
     });
+    els.compactToggleBtn.addEventListener("click", () => {
+      workspace.compactMode = !workspace.compactMode;
+      saveLocalWorkspace();
+      renderHeader();
+    });
 
-    if (els.compactToggleBtn) {
-      els.compactToggleBtn.addEventListener("click", () => {
-        applyCompactMode(!state.compactMode);
-        saveState("", true);
-      });
-    }
-
-    // Delegated Board Clicks
+    // Board Columns Delegated Clicks
     els.boardColumns.addEventListener("click", (e) => {
+      const board = getActiveBoard();
+      if (!board) return;
+
       const compColor = e.target.closest("[data-composer-color]");
       if (compColor) {
         composerSelectedColor = compColor.dataset.composerColor;
@@ -1748,217 +2100,146 @@
         if (comp) {
           NOTE_COLORS.forEach((c) => comp.classList.remove(`note-${c.id}`));
           comp.classList.add(`note-${composerSelectedColor}`);
-          comp.querySelectorAll("[data-composer-color]").forEach((b) => {
-            b.classList.toggle("active", b.dataset.composerColor === composerSelectedColor);
-          });
+          comp.querySelectorAll("[data-composer-color]").forEach((b) => b.classList.toggle("active", b.dataset.composerColor === composerSelectedColor));
         }
         return;
       }
-
-      if (e.target.closest("[data-composer-cancel]")) {
-        openComposerColId = null;
-        renderBoard();
-        return;
-      }
-
+      if (e.target.closest("[data-composer-cancel]")) { openComposerColId = null; renderBoard(); return; }
       const compSubmit = e.target.closest("[data-composer-submit]");
-      if (compSubmit) {
-        const comp = compSubmit.closest("[data-composer-col]");
-        if (comp) submitQuickComposer(comp.dataset.composerCol);
-        return;
-      }
+      if (compSubmit) { submitQuickComposer(compSubmit.closest("[data-composer-col]").dataset.composerCol); return; }
 
       const actionEl = e.target.closest("[data-action]");
       if (actionEl) {
         e.stopPropagation();
-        const action = actionEl.dataset.action;
-        const cardId = actionEl.dataset.cardId;
-        const colId = actionEl.dataset.colId;
-
+        const { action, cardId, colId } = actionEl.dataset;
         if (action === "open-composer") {
           openComposerColId = colId;
           composerSelectedColor = NOTE_COLORS[Math.floor(Math.random() * NOTE_COLORS.length)].id;
           renderBoard();
           return;
         }
-        if (action === "edit" && cardId) {
-          openCardModal(cardId, "edit");
-          return;
-        }
+        if (action === "edit" && cardId) { openCardModal(cardId, "edit"); return; }
         if (action === "pin" && cardId) {
-          const card = state.cards.find((c) => c.id === cardId);
-          if (card) {
-            card.pinned = !card.pinned;
-            saveState(`${card.pinned ? "ปักหมุด" : "ถอนหมุด"} "${card.title}"`);
-            renderAll();
-            showToast(card.pinned ? "ปักหมุดไว้บนสุดแล้ว 📍" : "ถอนหมุดแล้ว");
-          }
+          const c = board.cards.find((x) => x.id === cardId);
+          if (c) { c.pinned = !c.pinned; saveActiveBoard(`${c.pinned ? "ปักหมุด" : "ถอนหมุด"} "${c.title}"`); renderAll(); }
           return;
         }
         if (action === "delete" && cardId) {
-          const card = state.cards.find((c) => c.id === cardId);
-          if (card && confirm(`ลบ Post-it "${card.title}" ใช่ไหม?`)) {
-            state.cards = state.cards.filter((c) => c.id !== cardId);
-            saveState(`ลบ Post-it "${card.title}"`);
+          const c = board.cards.find((x) => x.id === cardId);
+          if (c && confirm(`ลบ Post-it "${c.title}" ใช่ไหม?`)) {
+            board.cards = board.cards.filter((x) => x.id !== cardId);
+            saveActiveBoard(`ลบ Post-it "${c.title}"`);
             renderAll();
             showToast("ลบ Post-it แล้ว");
           }
           return;
         }
         if (action === "quick-done" && cardId) {
-          const doneColId = getDoneColumnId();
+          const doneColId = getDoneColumnId(board);
           if (doneColId) moveCard(cardId, doneColId, null);
           return;
         }
-        if (action === "edit-col" && colId) {
-          openColumnModal(colId);
-          return;
-        }
+        if (action === "edit-col" && colId) { openColumnModal(colId); return; }
         if (action === "move-col-left" && colId) {
-          const idx = state.columns.findIndex((c) => c.id === colId);
-          if (idx > 0) {
-            [state.columns[idx - 1], state.columns[idx]] = [state.columns[idx], state.columns[idx - 1]];
-            saveState("สลับตำแหน่งคอลัมน์");
-            renderAll();
-          }
+          const idx = board.columns.findIndex((c) => c.id === colId);
+          if (idx > 0) { [board.columns[idx - 1], board.columns[idx]] = [board.columns[idx], board.columns[idx - 1]]; saveActiveBoard("สลับตำแหน่งคอลัมน์"); renderAll(); }
           return;
         }
         if (action === "move-col-right" && colId) {
-          const idx = state.columns.findIndex((c) => c.id === colId);
-          if (idx >= 0 && idx < state.columns.length - 1) {
-            [state.columns[idx], state.columns[idx + 1]] = [state.columns[idx + 1], state.columns[idx]];
-            saveState("สลับตำแหน่งคอลัมน์");
-            renderAll();
-          }
+          const idx = board.columns.findIndex((c) => c.id === colId);
+          if (idx >= 0 && idx < board.columns.length - 1) { [board.columns[idx], board.columns[idx + 1]] = [board.columns[idx + 1], board.columns[idx]]; saveActiveBoard("สลับตำแหน่งคอลัมน์"); renderAll(); }
           return;
         }
         if (action === "delete-col" && colId) {
-          if (state.columns.length <= 1) {
-            alert("ต้องมีอย่างน้อย 1 คอลัมน์บนบอร์ด");
-            return;
-          }
-          const col = state.columns.find((c) => c.id === colId);
-          const count = state.cards.filter((c) => c.columnId === colId).length;
-          const msg =
-            count > 0
-              ? `คอลัมน์ "${col.title}" มี Post-it อยู่ ${count} ใบ หากลบแล้วการ์ดจะถูกย้ายไปคอลัมน์แรก ยืนยันไหม?`
-              : `ต้องการลบคอลัมน์ "${col.title}" ใช่ไหม?`;
-          if (!confirm(msg)) return;
-          state.columns = state.columns.filter((c) => c.id !== colId);
-          const fallbackColId = state.columns[0].id;
-          state.cards.forEach((c) => {
-            if (c.columnId === colId) c.columnId = fallbackColId;
-          });
-          saveState(`ลบคอลัมน์ "${col.title}"`);
+          if (board.columns.length <= 1) { alert("ต้องมีอย่างน้อย 1 คอลัมน์บนบอร์ด"); return; }
+          const col = board.columns.find((c) => c.id === colId);
+          if (!confirm(`ลบคอลัมน์ "${col.title}" ใช่ไหม? (การ์ดข้างในจะถูกย้ายไปคอลัมน์แรก)`)) return;
+          board.columns = board.columns.filter((c) => c.id !== colId);
+          const fallback = board.columns[0].id;
+          board.cards.forEach((c) => { if (c.columnId === colId) c.columnId = fallback; });
+          saveActiveBoard(`ลบคอลัมน์ "${col.title}"`);
           renderAll();
-          showToast(`ลบคอลัมน์ "${col.title}" แล้ว`);
           return;
         }
       }
 
-      // Clicking a Post-it Card opens Reader View
       const cardEl = e.target.closest(".postit-card");
-      if (cardEl && cardEl.dataset.cardId) {
-        openCardModal(cardEl.dataset.cardId, "read");
-      }
+      if (cardEl && cardEl.dataset.cardId) openCardModal(cardEl.dataset.cardId, "read");
     });
 
-    // Quick Composer Enter/Esc
     els.boardColumns.addEventListener("keydown", (e) => {
       if (e.target.matches("[data-composer-input]")) {
-        if (e.key === "Enter" && !e.shiftKey) {
-          e.preventDefault();
-          const comp = e.target.closest("[data-composer-col]");
-          if (comp) submitQuickComposer(comp.dataset.composerCol);
-        } else if (e.key === "Escape") {
-          openComposerColId = null;
-          renderBoard();
-        }
+        if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submitQuickComposer(e.target.closest("[data-composer-col]").dataset.composerCol); }
+        else if (e.key === "Escape") { openComposerColId = null; renderBoard(); }
       }
     });
 
-    // Modal Color Picker (live saves immediately in Reader mode!)
+    // Card Modal Events
     els.modalColorPicker.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-modal-color]");
       if (!btn) return;
       modalState.color = btn.dataset.modalColor;
       renderModalColorPicker();
       if (modalState.view === "read" && modalState.cardId) {
-        const card = state.cards.find((c) => c.id === modalState.cardId);
-        if (card) {
-          card.color = modalState.color;
-          saveState(`เปลี่ยนสี Post-it "${card.title}"`);
-          renderAll();
-        }
+        const c = getActiveBoard().cards.find((x) => x.id === modalState.cardId);
+        if (c) { c.color = modalState.color; saveActiveBoard(`เปลี่ยนสี "${c.title}"`); renderAll(); }
       }
     });
 
-    // Modal Pin Toggle (live saves in Reader mode)
     els.modalPinBtn.addEventListener("click", () => {
       modalState.pinned = !modalState.pinned;
       els.modalPinBtn.classList.toggle("active", modalState.pinned);
       if (modalState.view === "read" && modalState.cardId) {
-        const card = state.cards.find((c) => c.id === modalState.cardId);
-        if (card) {
-          card.pinned = modalState.pinned;
-          saveState(`${card.pinned ? "ปักหมุด" : "ถอนหมุด"} "${card.title}"`);
-          renderAll();
-          showToast(card.pinned ? "ปักหมุดไว้บนสุดแล้ว 📍" : "ถอนหมุดแล้ว");
-        }
+        const c = getActiveBoard().cards.find((x) => x.id === modalState.cardId);
+        if (c) { c.pinned = modalState.pinned; saveActiveBoard(`${c.pinned ? "ปักหมุด" : "ถอนหมุด"} "${c.title}"`); renderAll(); }
       }
     });
 
-    // Switch between Reader View and Edit View
-    function toggleModalView() {
-      if (!modalState.cardId) return;
-      const card = state.cards.find((c) => c.id === modalState.cardId);
-      if (!card) return;
+    function toggleCardModalView() {
+      const c = getActiveBoard().cards.find((x) => x.id === modalState.cardId);
+      if (!c) return;
       if (modalState.view === "read") {
         modalState.view = "edit";
-        modalState.checklist = deepClone(card.checklist || []);
-        fillEditFormFromCard(card);
+        modalState.checklist = deepClone(c.checklist || []);
+        fillEditFormFromCard(c);
       } else {
         modalState.view = "read";
-        renderDetailReader(card);
+        renderDetailReader(c);
       }
       syncModalModeUI();
       els.cardModal.scrollTop = 0;
     }
 
-    els.modalModeToggleBtn.addEventListener("click", toggleModalView);
-    els.detailEditBtn.addEventListener("click", () => {
-      if (modalState.view === "read") toggleModalView();
-    });
+    els.modalModeToggleBtn.addEventListener("click", toggleCardModalView);
+    els.detailEditBtn.addEventListener("click", () => { if (modalState.view === "read") toggleCardModalView(); });
     els.detailCloseBtn.addEventListener("click", closeCardModal);
+    els.modalCloseBtn.addEventListener("click", closeCardModal);
+    els.modalCancelBtn.addEventListener("click", () => { if (modalState.cardId && modalState.view === "edit") toggleCardModalView(); else closeCardModal(); });
+    els.cardModalBackdrop.addEventListener("click", (e) => { if (e.target === els.cardModalBackdrop) closeCardModal(); });
 
-    // Live Checklist Toggle in Reader View
     els.detailChecklistItems.addEventListener("change", (e) => {
       if (!e.target.matches("[data-reader-ck]") || !modalState.cardId) return;
-      const card = state.cards.find((c) => c.id === modalState.cardId);
-      if (!card || !Array.isArray(card.checklist)) return;
+      const c = getActiveBoard().cards.find((x) => x.id === modalState.cardId);
       const idx = Number(e.target.dataset.readerCk);
-      if (card.checklist[idx]) {
-        card.checklist[idx].done = e.target.checked;
-        card.updatedAt = todayIso();
-        saveState(`${e.target.checked ? "ติ๊กเสร็จ" : "ยกเลิกติ๊ก"} "${card.checklist[idx].text}" ใน ${card.title}`);
-        renderDetailReader(card);
+      if (c && c.checklist && c.checklist[idx]) {
+        c.checklist[idx].done = e.target.checked;
+        c.updatedAt = todayIso();
+        saveActiveBoard(`${e.target.checked ? "ติ๊กเสร็จ" : "ยกเลิกติ๊ก"} "${c.checklist[idx].text}"`);
+        renderDetailReader(c);
         renderAll();
       }
     });
 
-    // Quick Column Move in Reader View
     els.detailQuickMoveSelect.addEventListener("change", () => {
       if (!modalState.cardId) return;
-      const targetColId = els.detailQuickMoveSelect.value;
-      moveCard(modalState.cardId, targetColId, null);
-      const card = state.cards.find((c) => c.id === modalState.cardId);
-      if (card) renderDetailReader(card);
+      moveCard(modalState.cardId, els.detailQuickMoveSelect.value, null);
+      const c = getActiveBoard().cards.find((x) => x.id === modalState.cardId);
+      if (c) renderDetailReader(c);
     });
 
-    // Modal Duplicate Card
     els.modalDuplicateBtn.addEventListener("click", () => {
-      const id = modalState.cardId || els.cardIdInput.value;
-      const orig = state.cards.find((c) => c.id === id);
+      const board = getActiveBoard();
+      const orig = board.cards.find((x) => x.id === (modalState.cardId || els.cardIdInput.value));
       if (!orig) return;
       const copy = deepClone(orig);
       copy.id = uid("card");
@@ -1966,49 +2247,41 @@
       copy.pinned = false;
       copy.rotation = randomRotation();
       copy.updatedAt = todayIso();
-      state.cards.push(copy);
-      saveState(`ทำสำเนา Post-it "${orig.title}"`);
+      board.cards.push(copy);
+      saveActiveBoard(`ทำสำเนา "${orig.title}"`);
       renderAll();
       closeCardModal();
       showToast("ทำสำเนา Post-it แล้ว 📋");
     });
 
-    // Edit Mode Checklist Events
-    els.addChecklistBtn.addEventListener("click", addChecklistItemFromInput);
-    els.newChecklistInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        addChecklistItemFromInput();
-      }
+    els.addChecklistBtn.addEventListener("click", () => {
+      const t = els.newChecklistInput.value.trim();
+      if (!t) return;
+      modalState.checklist.push({ id: uid("ck"), text: t, done: false });
+      els.newChecklistInput.value = "";
+      renderEditChecklist();
+      els.newChecklistInput.focus();
     });
-
+    els.newChecklistInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); els.addChecklistBtn.click(); } });
     els.modalChecklistItems.addEventListener("change", (e) => {
       if (e.target.matches("[data-ck-toggle]")) {
         const idx = Number(e.target.dataset.ckToggle);
-        if (modalState.checklist[idx]) {
-          modalState.checklist[idx].done = e.target.checked;
-          renderEditChecklist();
-        }
+        if (modalState.checklist[idx]) { modalState.checklist[idx].done = e.target.checked; renderEditChecklist(); }
       }
     });
-
     els.modalChecklistItems.addEventListener("click", (e) => {
       const rm = e.target.closest("[data-ck-remove]");
-      if (!rm) return;
-      modalState.checklist.splice(Number(rm.dataset.ckRemove), 1);
-      renderEditChecklist();
+      if (rm) { modalState.checklist.splice(Number(rm.dataset.ckRemove), 1); renderEditChecklist(); }
     });
 
-    // Edit Form Submit
     els.cardForm.addEventListener("submit", (e) => {
       e.preventDefault();
+      const board = getActiveBoard();
       const title = els.cardTitleInput.value.trim();
-      if (!title) return;
-
-      const owners = getSelectedOwnersFromForm();
+      if (!title || !board) return;
 
       const payload = {
-        owners,
+        owners: getSelectedOwnersFromForm(),
         columnId: els.cardColumnSelect.value,
         title,
         description: els.cardDescInput.value.trim(),
@@ -2030,108 +2303,396 @@
 
       const existingId = els.cardIdInput.value;
       if (existingId) {
-        const card = state.cards.find((c) => c.id === existingId);
+        const card = board.cards.find((c) => c.id === existingId);
         if (card) Object.assign(card, payload);
-        saveState(`แก้ไขรายละเอียด "${title}"`);
+        saveActiveBoard(`แก้ไข "${title}"`);
         renderAll();
         modalState.view = "read";
         if (card) renderDetailReader(card);
         syncModalModeUI();
-        showToast("บันทึกการแก้ไข Post-it แล้ว 💾");
+        showToast("บันทึกการแก้ไขแล้ว 💾");
       } else {
-        state.cards.push({
-          id: uid("card"),
-          rotation: randomRotation(),
-          ...payload
-        });
-        saveState(`แปะ Post-it ใหม่: "${title}"`);
+        board.cards.push({ id: uid("card"), rotation: randomRotation(), ...payload });
+        saveActiveBoard(`แปะ Post-it ใหม่: "${title}"`);
         renderAll();
         closeCardModal();
         showToast("แปะ Post-it ใหม่เรียบร้อย 📌");
       }
     });
 
-    // Modal Delete
     els.modalDeleteBtn.addEventListener("click", () => {
+      const board = getActiveBoard();
       const id = els.cardIdInput.value;
-      if (!id) return;
-      const target = state.cards.find((c) => c.id === id);
-      if (!confirm("ต้องการลบ Post-it นี้ใช่ไหม?")) return;
-      state.cards = state.cards.filter((c) => c.id !== id);
-      saveState(`ลบ Post-it "${target ? target.title : id}"`);
+      const target = board.cards.find((c) => c.id === id);
+      if (!id || !confirm("ต้องการลบ Post-it นี้ใช่ไหม?")) return;
+      board.cards = board.cards.filter((c) => c.id !== id);
+      saveActiveBoard(`ลบ Post-it "${target ? target.title : id}"`);
       renderAll();
       closeCardModal();
       showToast("ลบ Post-it แล้ว 🗑️");
     });
 
-    els.modalCloseBtn.addEventListener("click", closeCardModal);
-    els.modalCancelBtn.addEventListener("click", () => {
-      if (modalState.cardId && modalState.view === "edit") {
-        const card = state.cards.find((c) => c.id === modalState.cardId);
-        if (card) {
-          modalState.view = "read";
-          modalState.color = card.color || "yellow";
-          modalState.pinned = !!card.pinned;
-          renderDetailReader(card);
-          syncModalModeUI();
+    // Create / Edit Board Modal Events
+    els.boardEmojiPicker.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-emoji]");
+      if (!btn) return;
+      els.newBoardIconInput.value = btn.dataset.emoji;
+      els.boardEmojiPicker.querySelectorAll(".emoji-opt").forEach((b) => b.classList.toggle("active", b === btn));
+    });
+
+    els.boardForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const title = els.newBoardTitleInput.value.trim();
+      if (!title) return;
+      const subtitle = els.newBoardSubtitleInput.value.trim();
+      const icon = els.newBoardIconInput.value || "📌";
+      const themeId = els.newBoardThemeSelect.value || "studio";
+      const useRoleTabs = els.newBoardRoleTabsInput.checked;
+      const editId = els.editBoardIdInput.value;
+
+      if (editId) {
+        const board = workspace.boards.find((b) => b.id === editId);
+        if (board) {
+          board.title = title;
+          board.subtitle = subtitle;
+          board.icon = icon;
+          board.themeId = themeId;
+          board.useRoleTabs = useRoleTabs;
+          saveActiveBoard(`อัปเดตตั้งค่าบอร์ด "${title}"`);
+          renderAll();
+          showToast(`บันทึกบอร์ด "${title}" แล้ว`);
+        }
+        closeBoardModal();
+        return;
+      }
+
+      // Create brand new board
+      const tplKey = els.newBoardTemplateSelect.value || "kanban";
+      const tpl = (window.RRC_BOARD_TEMPLATES && window.RRC_BOARD_TEMPLATES[tplKey]) || window.RRC_BOARD_TEMPLATES.kanban;
+      const newBoard = {
+        id: uid("brd"),
+        title,
+        subtitle,
+        icon,
+        inviteCode: generateInviteCode(),
+        themeId,
+        useRoleTabs,
+        ownerId: currentUser ? currentUser.id : "local",
+        version: 1,
+        columns: deepClone(tpl.columns),
+        cards: [],
+        members: currentUser
+          ? [{ userId: currentUser.id, displayName: currentUser.displayName, role: "owner", roleTag: currentUser.roleTag, avatarEmoji: currentUser.avatarEmoji }]
+          : [],
+        activities: [{ actor: currentUser ? `${currentUser.avatarEmoji} ${currentUser.displayName}` : "Team", action: `สร้างบอร์ด "${title}"`, created_at: new Date().toISOString() }]
+      };
+
+      if (currentUser && currentUser.isCloud && sbClient) {
+        const { data, error } = await sbClient.rpc("create_app_board", {
+          p_id: newBoard.id,
+          p_title: newBoard.title,
+          p_subtitle: newBoard.subtitle,
+          p_icon: newBoard.icon,
+          p_invite_code: newBoard.inviteCode,
+          p_theme_id: newBoard.themeId,
+          p_use_role_tabs: newBoard.useRoleTabs,
+          p_data: { columns: newBoard.columns, cards: newBoard.cards },
+          p_display_name: currentUser.displayName,
+          p_avatar_emoji: currentUser.avatarEmoji,
+          p_role_tag: currentUser.roleTag
+        });
+        if (error || !(data && data.ok)) {
+          showToast("⚠️ สร้างบอร์ดบน Cloud ไม่สำเร็จ");
           return;
         }
       }
-      closeCardModal();
+
+      workspace.boards.push(newBoard);
+      closeBoardModal();
+      await selectBoardById(newBoard.id);
+      showToast(`สร้างบอร์ด "${icon} ${title}" แล้ว! (รหัสเชิญ: ${newBoard.inviteCode})`);
     });
-    els.cardModalBackdrop.addEventListener("click", (e) => {
-      if (e.target === els.cardModalBackdrop) closeCardModal();
+
+    els.deleteBoardBtn.addEventListener("click", async () => {
+      const id = els.editBoardIdInput.value;
+      if (!id || workspace.boards.length <= 1) return;
+      const target = workspace.boards.find((b) => b.id === id);
+      if (!confirm(`ต้องการลบบอร์ด "${target.title}" และการ์ดทั้งหมดในบอร์ดนี้ถาวรใช่ไหม?`)) return;
+
+      if (currentUser && currentUser.isCloud && sbClient) {
+        await sbClient.from("app_boards").delete().eq("id", id);
+      }
+      workspace.boards = workspace.boards.filter((b) => b.id !== id);
+      closeBoardModal();
+      await selectBoardById(workspace.boards[0].id);
+      showToast(`ลบบอร์ด "${target.title}" แล้ว`);
+    });
+
+    els.boardModalClose.addEventListener("click", closeBoardModal);
+    els.boardCancelBtn.addEventListener("click", closeBoardModal);
+    els.boardModalBackdrop.addEventListener("click", (e) => { if (e.target === els.boardModalBackdrop) closeBoardModal(); });
+
+    // Join Board by Invite Code
+    els.joinBoardForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const code = els.joinCodeInput.value.trim().toUpperCase();
+      if (!code) return;
+
+      if (currentUser && currentUser.isCloud && sbClient) {
+        const { data, error } = await sbClient.rpc("join_board_by_code", {
+          p_invite_code: code,
+          p_display_name: currentUser.displayName,
+          p_avatar_emoji: currentUser.avatarEmoji,
+          p_role_tag: currentUser.roleTag
+        });
+        if (error || !(data && data.ok)) {
+          alert("ไม่พบบอร์ดที่ตรงกับรหัสเชิญนี้ กรุณาตรวจสอบรหัสอีกครั้ง");
+          return;
+        }
+        await loadCloudWorkspaceForUser();
+        els.joinBoardBackdrop.classList.add("hidden");
+        await selectBoardById(data.board_id);
+        showToast(`เข้าร่วมบอร์ด "${data.title}" เรียบร้อย! 🎉`);
+        return;
+      }
+
+      // Local lookup
+      const found = workspace.boards.find((b) => (b.inviteCode || "").toUpperCase() === code);
+      if (!found) {
+        alert("ไม่พบบอร์ดรหัสนี้ในเครื่อง (หากต้องการเข้าบอร์ดเพื่อนข้ามเครื่อง กรุณาเชื่อม Supabase Cloud)");
+        return;
+      }
+      els.joinBoardBackdrop.classList.add("hidden");
+      await selectBoardById(found.id);
+      showToast(`เปิดบอร์ด "${found.title}" แล้ว`);
+    });
+    els.joinBoardClose.addEventListener("click", () => els.joinBoardBackdrop.classList.add("hidden"));
+    els.joinBoardCancel.addEventListener("click", () => els.joinBoardBackdrop.classList.add("hidden"));
+    els.joinBoardBackdrop.addEventListener("click", (e) => { if (e.target === els.joinBoardBackdrop) els.joinBoardBackdrop.classList.add("hidden"); });
+
+    // Members & Share Modal
+    els.membersModalClose.addEventListener("click", () => els.membersModalBackdrop.classList.add("hidden"));
+    els.membersModalBackdrop.addEventListener("click", (e) => { if (e.target === els.membersModalBackdrop) els.membersModalBackdrop.classList.add("hidden"); });
+    els.copyInviteCodeBtn.addEventListener("click", async () => {
+      const code = els.shareInviteCodeText.textContent;
+      try { await navigator.clipboard.writeText(code); } catch (e) {}
+      showToast(`คัดลอกรหัสเชิญ "${code}" แล้ว 📋`);
+    });
+
+    // Theme Studio Drawer Events (Live Preview!)
+    els.themeStudioClose.addEventListener("click", closeThemeStudio);
+    els.themeStudioBackdrop.addEventListener("click", (e) => { if (e.target === els.themeStudioBackdrop) closeThemeStudio(); });
+
+    els.themeSwatchGrid.addEventListener("click", async (e) => {
+      const delBtn = e.target.closest("[data-delete-theme]");
+      if (delBtn) {
+        e.stopPropagation();
+        const tid = delBtn.dataset.deleteTheme;
+        if (!confirm("ลบธีมที่สร้างเองนี้ใช่ไหม?")) return;
+        workspace.customThemes = (workspace.customThemes || []).filter((t) => t.id !== tid);
+        workspace.boards.forEach((b) => { if (b.themeId === tid) b.themeId = "studio"; });
+        if (currentUser && currentUser.isCloud && sbClient) {
+          await sbClient.from("app_custom_themes").delete().eq("id", tid);
+        }
+        saveLocalWorkspace();
+        applyActiveBoardTheme();
+        renderThemeSwatches();
+        showToast("ลบธีมแล้ว");
+        return;
+      }
+
+      const card = e.target.closest("[data-apply-theme]");
+      if (!card) return;
+      const tid = card.dataset.applyTheme;
+      const board = getActiveBoard();
+      if (board) {
+        board.themeId = tid;
+        themeBuilderState.originalThemeId = tid;
+        saveActiveBoard(`เปลี่ยนธีมบอร์ดเป็น "${getThemeById(tid).name}"`);
+        applyActiveBoardTheme();
+        renderThemeSwatches();
+        showToast(`ใช้ธีม "${getThemeById(tid).name}" แล้ว 🎨`);
+      }
+    });
+
+    [els.ctBg1Input, els.ctBg2Input, els.ctAccentInput, els.ctColBgInput, els.ctColAlphaInput].forEach((inp) => {
+      inp.addEventListener("input", previewBuilderThemeLive);
+    });
+
+    els.ctPatternPills.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-pat]");
+      if (!btn) return;
+      themeBuilderState.pattern = btn.dataset.pat;
+      els.ctPatternPills.querySelectorAll(".pat-pill").forEach((b) => b.classList.toggle("active", b === btn));
+      previewBuilderThemeLive();
+    });
+
+    els.ctTonePills.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-tone]");
+      if (!btn) return;
+      themeBuilderState.tone = btn.dataset.tone;
+      els.ctTonePills.querySelectorAll(".pat-pill").forEach((b) => b.classList.toggle("active", b === btn));
+      previewBuilderThemeLive();
+    });
+
+    els.ctResetPreviewBtn.addEventListener("click", () => {
+      applyActiveBoardTheme();
+      showToast("คืนค่าพรีวิวธีมเดิมแล้ว");
+    });
+
+    els.customThemeForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = els.ctNameInput.value.trim();
+      if (!name) return;
+      const cfg = getBuilderConfigFromInputs();
+      const newTheme = {
+        id: uid("theme"),
+        name,
+        emoji: cfg.emoji,
+        ownerId: currentUser ? currentUser.id : "local",
+        ownerName: currentUser ? currentUser.displayName : "Team",
+        builtin: false,
+        config: cfg
+      };
+
+      workspace.customThemes = [...(workspace.customThemes || []), newTheme];
+      const board = getActiveBoard();
+      if (board) {
+        board.themeId = newTheme.id;
+        themeBuilderState.originalThemeId = newTheme.id;
+      }
+
+      if (currentUser && currentUser.isCloud && sbClient) {
+        await sbClient.from("app_custom_themes").upsert({
+          id: newTheme.id,
+          owner_id: currentUser.id,
+          owner_name: currentUser.displayName,
+          name: newTheme.name,
+          config: newTheme.config,
+          is_shared: true
+        });
+      }
+
+      saveActiveBoard(`สร้างและใช้ธีมใหม่ "${newTheme.emoji} ${newTheme.name}"`);
+      applyActiveBoardTheme();
+      renderThemeSwatches();
+      els.ctNameInput.value = "";
+      showToast(`บันทึกธีม "${newTheme.emoji} ${newTheme.name}" เรียบร้อย! ✨`);
     });
 
     // Column Modal
     els.columnForm.addEventListener("submit", (e) => {
       e.preventDefault();
+      const board = getActiveBoard();
       const title = els.columnTitleInput.value.trim();
-      if (!title) return;
+      if (!title || !board) return;
       const emoji = els.columnEmojiInput.value.trim() || "📌";
       const accent = els.columnAccentInput.value || "#3b82f6";
       const id = els.columnIdInput.value;
 
       if (id) {
-        const col = state.columns.find((c) => c.id === id);
-        if (col) {
-          col.title = title;
-          col.emoji = emoji;
-          col.accent = accent;
-        }
-        saveState(`แก้ไขคอลัมน์ "${emoji} ${title}"`);
-        showToast("อัปเดตคอลัมน์แล้ว");
+        const col = board.columns.find((c) => c.id === id);
+        if (col) { col.title = title; col.emoji = emoji; col.accent = accent; }
+        saveActiveBoard(`แก้ไขคอลัมน์ "${emoji} ${title}"`);
       } else {
-        state.columns.push({ id: uid("col"), title, emoji, accent });
-        saveState(`เพิ่มคอลัมน์ "${emoji} ${title}"`);
-        showToast(`เพิ่มคอลัมน์ "${emoji} ${title}" แล้ว`);
+        board.columns.push({ id: uid("col"), title, emoji, accent });
+        saveActiveBoard(`เพิ่มคอลัมน์ "${emoji} ${title}"`);
       }
-
       renderAll();
-      closeColumnModal();
+      els.columnModalBackdrop.classList.add("hidden");
+    });
+    els.columnModalClose.addEventListener("click", () => els.columnModalBackdrop.classList.add("hidden"));
+    els.columnCancelBtn.addEventListener("click", () => els.columnModalBackdrop.classList.add("hidden"));
+    els.columnModalBackdrop.addEventListener("click", (e) => { if (e.target === els.columnModalBackdrop) els.columnModalBackdrop.classList.add("hidden"); });
+
+    // Supabase Cloud Settings Modal
+    els.syncForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      cloudCfg.url = els.syncUrlInput.value.trim().replace(/\/+$/, "");
+      cloudCfg.anonKey = els.syncKeyInput.value.trim();
+      localStorage.setItem(CLOUD_CFG_KEY, JSON.stringify(cloudCfg));
+      initSupabaseClient();
+      els.syncModalBackdrop.classList.add("hidden");
+      updateAuthCloudBanner();
+      if (isCloudConfigured()) {
+        showToast("บันทึกค่า Supabase แล้ว — กรุณาเข้าสู่ระบบบัญชี Cloud 🟢");
+        if (currentUser && !currentUser.isCloud) {
+          await handleLogout();
+        }
+      } else {
+        showToast("สลับกลับเป็นโหมด Local แล้ว");
+      }
     });
 
-    els.columnModalClose.addEventListener("click", closeColumnModal);
-    els.columnCancelBtn.addEventListener("click", closeColumnModal);
-    els.columnModalBackdrop.addEventListener("click", (e) => {
-      if (e.target === els.columnModalBackdrop) closeColumnModal();
+    els.syncDisconnectBtn.addEventListener("click", async () => {
+      cloudCfg = { url: "", anonKey: "" };
+      localStorage.removeItem(CLOUD_CFG_KEY);
+      initSupabaseClient();
+      els.syncModalBackdrop.classList.add("hidden");
+      updateAuthCloudBanner();
+      showToast("ตัดการเชื่อมต่อ Supabase Cloud แล้ว");
+      if (currentUser && currentUser.isCloud) await handleLogout();
     });
 
-    // Global Escape Key
+    els.syncModalClose.addEventListener("click", () => els.syncModalBackdrop.classList.add("hidden"));
+    els.syncCancelBtn.addEventListener("click", () => els.syncModalBackdrop.classList.add("hidden"));
+    els.syncModalBackdrop.addEventListener("click", (e) => { if (e.target === els.syncModalBackdrop) els.syncModalBackdrop.classList.add("hidden"); });
+
+    // Activity Modal
+    els.activityModalClose.addEventListener("click", () => els.activityModalBackdrop.classList.add("hidden"));
+    els.activityModalBackdrop.addEventListener("click", (e) => { if (e.target === els.activityModalBackdrop) els.activityModalBackdrop.classList.add("hidden"); });
+
+    // Global Escape
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
-        if (!els.cardModalBackdrop.classList.contains("hidden")) closeCardModal();
-        if (!els.columnModalBackdrop.classList.contains("hidden")) closeColumnModal();
-        if (!els.syncModalBackdrop.classList.contains("hidden")) closeSyncModal();
-        if (!els.activityModalBackdrop.classList.contains("hidden")) els.activityModalBackdrop.classList.add("hidden");
+        closeCardModal();
+        closeBoardModal();
+        closeThemeStudio();
+        els.joinBoardBackdrop.classList.add("hidden");
+        els.membersModalBackdrop.classList.add("hidden");
+        els.columnModalBackdrop.classList.add("hidden");
+        els.syncModalBackdrop.classList.add("hidden");
+        els.activityModalBackdrop.classList.add("hidden");
         els.toolsDropdown.classList.remove("open");
       }
     });
   }
 
-  // Init
-  bindEvents();
-  renderAll();
-  updateSyncBadgeUI();
-  initSupabaseSync(false);
+  // =========================================================================
+  // App Bootstrap
+  // =========================================================================
+  async function bootstrap() {
+    bindEvents();
+    initSupabaseClient();
+
+    // 1) Check Supabase Auth Session if Cloud configured
+    if (isCloudConfigured() && sbClient) {
+      try {
+        const { data } = await sbClient.auth.getSession();
+        if (data && data.session && data.session.user) {
+          const user = await hydrateSupabaseProfile(data.session.user);
+          await enterWorkspaceWithUser(user);
+          return;
+        }
+      } catch (e) {}
+      showAuthScreen();
+      return;
+    }
+
+    // 2) Check Local Session
+    try {
+      const raw = localStorage.getItem(LOCAL_SESSION_KEY);
+      if (raw) {
+        const savedUser = JSON.parse(raw);
+        if (savedUser && savedUser.id) {
+          await enterWorkspaceWithUser(savedUser);
+          return;
+        }
+      }
+    } catch (e) {}
+
+    showAuthScreen();
+  }
+
+  bootstrap();
 })();

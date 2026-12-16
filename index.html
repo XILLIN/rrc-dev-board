@@ -3,113 +3,269 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Reruncommu Dev Board — Post-it Roadmap (Por · Syn · Moomin)</title>
+  <title>Reruncommu Studio — Post-it Workspace App</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#2563eb" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Mali:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
-<body data-theme="studio">
-  <!-- Top Header -->
-  <header class="topbar">
-    <div class="topbar-left">
-      <div class="brand-note" aria-hidden="true">
-        <span class="brand-tape"></span>
-        <span>📌</span>
-      </div>
-      <div class="brand-text">
-        <div class="brand-title-row">
-          <h1 id="boardTitle" class="board-title" contenteditable="true" spellcheck="false" title="คลิกเพื่อแก้ชื่อบอร์ด">Reruncommu Dev Board</h1>
-          <button type="button" id="saveStatus" class="save-badge sync-pill" title="คลิกเพื่อตั้งค่าการซิงค์ทีม (Supabase Realtime) และเลือกตัวตน">● บันทึกในเครื่อง</button>
-          <span id="presencePill" class="presence-pill hidden" title="สมาชิกที่กำลังเปิดบอร์ดนี้พร้อมกัน"></span>
-        </div>
-        <p id="boardSubtitle" class="board-subtitle">แยกบอร์ดตามหน้าที่: Por (UX/UI) · Syn (Backend/SQL/Perf) · Moomin (3D Asset &amp; Model)</p>
-      </div>
+<body data-theme="studio" data-tone="light">
+
+  <!-- ========================================================================
+       AUTH SCREEN (Login & Register)
+       ======================================================================== -->
+  <div id="authScreen" class="auth-screen hidden">
+    <div class="auth-bg-notes" aria-hidden="true">
+      <div class="deco-note note-yellow" style="top:8%; left:7%; --rot:-6deg;">📌 Reruncommu<br/>Roadmap</div>
+      <div class="deco-note note-pink" style="top:16%; right:9%; --rot:5deg;">🎨 Por<br/>UX / UI</div>
+      <div class="deco-note note-sky" style="bottom:14%; left:10%; --rot:4deg;">⚙️ Syn<br/>Backend &amp; SQL</div>
+      <div class="deco-note note-peach" style="bottom:12%; right:11%; --rot:-5deg;">🧊 Moomin<br/>3D &amp; Model</div>
     </div>
 
-    <div class="topbar-center">
-      <div class="progress-widget" id="progressWidget" title="ความคืบหน้าของบอร์ดที่กำลังเปิดดู">
-        <div class="progress-meta">
-          <span id="progressLabel" class="progress-label">ความคืบหน้าระบบ</span>
-          <strong id="progressText" class="progress-value">0 / 0 (0%)</strong>
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-note" aria-hidden="true">
+          <span class="brand-tape"></span>
+          <span>📌</span>
         </div>
-        <div class="progress-track">
-          <div id="progressFill" class="progress-fill" style="width: 0%"></div>
+        <div>
+          <h1 class="auth-title">Reruncommu Studio</h1>
+          <p class="auth-subtitle">แอพบอร์ด Post-it ทำงานร่วมกันเป็นทีม · หลายบอร์ด · สร้างธีมเองได้</p>
         </div>
       </div>
+
+      <div id="authCloudBanner" class="auth-cloud-banner">
+        <span id="authCloudText">💾 โหมดบัญชีในเครื่อง (Local) — หรือเชื่อมต่อ Supabase เพื่อซิงค์ข้ามเครื่อง</span>
+        <button type="button" id="authOpenCloudBtn" class="btn-link">☁️ ตั้งค่า Cloud</button>
+      </div>
+
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="auth-tab active" data-auth-tab="login" role="tab">เข้าสู่ระบบ</button>
+        <button type="button" class="auth-tab" data-auth-tab="register" role="tab">สมัครสมาชิกใหม่</button>
+      </div>
+
+      <div id="authErrorBox" class="auth-error hidden"></div>
+
+      <!-- Login Form -->
+      <form id="loginForm" class="auth-form">
+        <div class="form-field">
+          <label for="loginEmailInput">อีเมล หรือ ชื่อผู้ใช้</label>
+          <input type="text" id="loginEmailInput" placeholder="เช่น por@rrc.dev หรือ por" required autocomplete="username" />
+        </div>
+        <div class="form-field">
+          <label for="loginPassInput">รหัสผ่าน</label>
+          <input type="password" id="loginPassInput" placeholder="รหัสผ่านของคุณ" required autocomplete="current-password" />
+        </div>
+        <button type="submit" id="loginSubmitBtn" class="btn btn-primary btn-block">🔐 เข้าสู่ระบบ</button>
+
+        <div id="quickDemoBox" class="quick-demo-box">
+          <span class="quick-demo-label">เข้าใช้งานด่วน (โหมด Local 1 คลิก):</span>
+          <div class="quick-demo-pills">
+            <button type="button" class="demo-pill" data-quick-login="por">🎨 Por</button>
+            <button type="button" class="demo-pill" data-quick-login="syn">⚙️ Syn</button>
+            <button type="button" class="demo-pill" data-quick-login="moomin">🧊 Moomin</button>
+          </div>
+        </div>
+      </form>
+
+      <!-- Register Form -->
+      <form id="registerForm" class="auth-form hidden">
+        <div class="form-field">
+          <label for="regNameInput">ชื่อที่แสดงในทีม</label>
+          <input type="text" id="regNameInput" placeholder="เช่น Por, Syn, Moomin" maxlength="32" required />
+        </div>
+
+        <div class="form-field">
+          <label>เลือกบทบาท &amp; ไอคอนของคุณ</label>
+          <div class="role-preset-grid" id="regRolePresets">
+            <button type="button" class="role-preset active" data-role-preset="UX/UI|🎨|#ec4899">🎨 UX / UI</button>
+            <button type="button" class="role-preset" data-role-preset="Backend/SQL|⚙️|#0ea5e9">⚙️ Backend</button>
+            <button type="button" class="role-preset" data-role-preset="3D/Model|🧊|#ea580c">🧊 3D / Model</button>
+            <button type="button" class="role-preset" data-role-preset="Lead/Admin|👑|#8b5cf6">👑 Admin</button>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="regEmailInput">อีเมล (สำหรับล็อกอิน / ซิงค์ Supabase)</label>
+          <input type="email" id="regEmailInput" placeholder="name@example.com" required autocomplete="email" />
+        </div>
+
+        <div class="form-field">
+          <label for="regPassInput">รหัสผ่าน (อย่างน้อย 6 ตัวอักษร)</label>
+          <input type="password" id="regPassInput" placeholder="อย่างน้อย 6 ตัวอักษร" minlength="6" required autocomplete="new-password" />
+        </div>
+
+        <button type="submit" id="regSubmitBtn" class="btn btn-primary btn-block">✨ สมัครสมาชิก &amp; เริ่มใช้งาน</button>
+      </form>
     </div>
+  </div>
 
-    <div class="topbar-right">
-      <div class="theme-switcher" role="group" aria-label="เลือกพื้นหลังบอร์ด">
-        <button class="theme-btn active" data-theme-choice="studio" title="พื้นหลังกระดาษสตูดิโอ">📄 สตูดิโอ</button>
-        <button class="theme-btn" data-theme-choice="cork" title="พื้นหลังกระดานไม้ก๊อก">🪵 ก๊อก</button>
-        <button class="theme-btn" data-theme-choice="dark" title="พื้นหลังโหมดมืด">🌙 มืด</button>
+  <!-- ========================================================================
+       MAIN APPLICATION WORKSPACE SHELL
+       ======================================================================== -->
+  <div id="appShell" class="app-shell hidden">
+    <!-- Mobile Sidebar Overlay -->
+    <div id="sidebarOverlay" class="sidebar-overlay hidden"></div>
+
+    <!-- Left App Sidebar -->
+    <aside id="appSidebar" class="app-sidebar" aria-label="เมนูบอร์ดและเครื่องมือ">
+      <div class="sidebar-top">
+        <div class="sidebar-brand">
+          <div class="brand-note brand-note-sm" aria-hidden="true">
+            <span class="brand-tape"></span>
+            <span>📌</span>
+          </div>
+          <div class="sidebar-brand-text">
+            <strong>RRC Studio</strong>
+            <small>Post-it Workspace</small>
+          </div>
+        </div>
+        <button type="button" id="sidebarCloseBtn" class="col-icon-btn" title="พับแถบด้านข้าง">◀</button>
       </div>
 
-      <button id="openNewCardBtn" class="btn btn-primary">
-        <span>＋</span> แปะ Post-it
-      </button>
+      <!-- Current User Profile Card -->
+      <div class="sidebar-user" id="sidebarUserCard">
+        <div class="user-avatar" id="userAvatarEl">✨</div>
+        <div class="user-info">
+          <div class="user-name-row">
+            <strong id="userDisplayName">Member</strong>
+            <span id="userRoleTag" class="user-role-pill">Member</span>
+          </div>
+          <span id="userModeLabel" class="user-mode-label">● Local Account</span>
+        </div>
+      </div>
 
-      <button id="openActivityBtn" class="btn btn-ghost" title="ดูประวัติการแก้ไขล่าสุดของทีม">
-        📜 ประวัติ
-      </button>
+      <!-- Boards List -->
+      <div class="sidebar-section">
+        <div class="sidebar-section-header">
+          <span>บอร์ดทั้งหมด</span>
+          <button type="button" id="sidebarQuickAddBoard" class="col-icon-btn" title="สร้างบอร์ดใหม่">＋</button>
+        </div>
+        <div id="sidebarBoardList" class="sidebar-board-list"></div>
+        <div class="sidebar-board-actions">
+          <button type="button" id="openCreateBoardBtn" class="sidebar-action-btn primary">＋ สร้างบอร์ดใหม่</button>
+          <button type="button" id="openJoinBoardBtn" class="sidebar-action-btn">🔑 เข้าบอร์ดด้วยรหัสเชิญ</button>
+        </div>
+      </div>
 
-      <div class="dropdown" id="toolsDropdown">
-        <button id="toolsMenuBtn" class="btn btn-ghost" aria-haspopup="true" aria-expanded="false" title="จัดการข้อมูลบอร์ด">
-          ⚙️ จัดการ
+      <!-- Workspace Tools -->
+      <div class="sidebar-section">
+        <div class="sidebar-section-header">
+          <span>ตกแต่ง &amp; ทีม</span>
+        </div>
+        <button type="button" id="sidebarThemeStudioBtn" class="sidebar-nav-btn">
+          <span>🎨</span> Theme Studio (สร้างธีมเอง)
         </button>
-        <div class="dropdown-menu" id="toolsMenu" role="menu">
-          <button class="dropdown-item" id="openSyncModalBtn" role="menuitem">☁️ ซิงค์ทีม (Supabase Realtime)</button>
-          <div class="dropdown-divider"></div>
-          <button class="dropdown-item" id="exportJsonBtn" role="menuitem">💾 ส่งออกเป็นไฟล์ JSON</button>
-          <button class="dropdown-item" id="importJsonBtn" role="menuitem">📂 นำเข้าไฟล์ JSON</button>
-          <div class="dropdown-divider"></div>
-          <button class="dropdown-item" id="resetDefaultBtn" role="menuitem">🔄 รีเซ็ตเป็นระบบจาก Workspace</button>
-          <button class="dropdown-item danger" id="clearBoardBtn" role="menuitem">🗑️ ล้างการ์ดทั้งหมด (เริ่มใหม่)</button>
-        </div>
+        <button type="button" id="sidebarMembersBtn" class="sidebar-nav-btn">
+          <span>👥</span> สมาชิก &amp; แชร์บอร์ด
+        </button>
+        <button type="button" id="sidebarActivityBtn" class="sidebar-nav-btn">
+          <span>📜</span> ประวัติอัปเดตบอร์ด
+        </button>
+        <button type="button" id="sidebarCloudBtn" class="sidebar-nav-btn">
+          <span>☁️</span> ตั้งค่า Supabase Cloud
+        </button>
       </div>
-      <input type="file" id="importFileInput" accept="application/json" hidden />
+
+      <!-- Sidebar Footer -->
+      <div class="sidebar-footer">
+        <button type="button" id="logoutBtn" class="sidebar-logout-btn">🚪 ออกจากระบบ</button>
+      </div>
+    </aside>
+
+    <!-- Right Main Workspace -->
+    <div class="app-main">
+      <!-- Top Header -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" id="sidebarToggleBtn" class="btn btn-ghost btn-icon-sq" title="เปิด/พับแถบบอร์ดด้านข้าง">☰</button>
+          <button type="button" id="activeBoardIconBtn" class="board-icon-badge" title="ตั้งค่าบอร์ดนี้">📌</button>
+          <div class="brand-text">
+            <div class="brand-title-row">
+              <h1 id="boardTitle" class="board-title" contenteditable="true" spellcheck="false" title="คลิกเพื่อแก้ชื่อบอร์ด">Reruncommu Dev Board</h1>
+              <button type="button" id="saveStatus" class="save-badge sync-pill" title="สถานะการซิงค์ (คลิกตั้งค่า)">● บันทึกในเครื่อง</button>
+              <span id="presencePill" class="presence-pill hidden" title="สมาชิกที่กำลังเปิดบอร์ดนี้พร้อมกัน"></span>
+            </div>
+            <p id="boardSubtitle" class="board-subtitle"></p>
+          </div>
+        </div>
+
+        <div class="topbar-center">
+          <div class="progress-widget" id="progressWidget" title="ความคืบหน้าของบอร์ดที่กำลังเปิดดู">
+            <div class="progress-meta">
+              <span id="progressLabel" class="progress-label">ความคืบหน้า</span>
+              <strong id="progressText" class="progress-value">0/0 (0%)</strong>
+            </div>
+            <div class="progress-track">
+              <div id="progressFill" class="progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <button type="button" id="topThemeStudioBtn" class="btn btn-ghost" title="เปลี่ยนหรือสร้างธีมใหม่">🎨 ธีม</button>
+          <button type="button" id="topShareBtn" class="btn btn-ghost" title="เชิญทีมเข้าบอร์ดนี้">👥 แชร์</button>
+          <button type="button" id="openNewCardBtn" class="btn btn-primary"><span>＋</span> แปะ Post-it</button>
+
+          <div class="dropdown" id="toolsDropdown">
+            <button id="toolsMenuBtn" class="btn btn-ghost" aria-haspopup="true" aria-expanded="false" title="จัดการบอร์ด">⚙️</button>
+            <div class="dropdown-menu" id="toolsMenu" role="menu">
+              <button class="dropdown-item" id="editCurrentBoardBtn" role="menuitem">✎ ตั้งค่าบอร์ดนี้ (ชื่อ/ไอคอน/ธีม)</button>
+              <button class="dropdown-item" id="openActivityBtn" role="menuitem">📜 ประวัติการอัปเดตบอร์ด</button>
+              <button class="dropdown-item" id="openSyncModalBtn" role="menuitem">☁️ ตั้งค่า Supabase Cloud</button>
+              <div class="dropdown-divider"></div>
+              <button class="dropdown-item" id="exportJsonBtn" role="menuitem">💾 ส่งออกบอร์ดเป็น JSON</button>
+              <button class="dropdown-item" id="importJsonBtn" role="menuitem">📂 นำเข้าบอร์ดจาก JSON</button>
+              <div class="dropdown-divider"></div>
+              <button class="dropdown-item" id="resetDefaultBtn" role="menuitem">🔄 รีเซ็ตบอร์ด RRC เป็นค่าเริ่มต้น</button>
+              <button class="dropdown-item danger" id="clearBoardBtn" role="menuitem">🗑️ ล้าง Post-it ทั้งหมดในบอร์ดนี้</button>
+            </div>
+          </div>
+          <input type="file" id="importFileInput" accept="application/json" hidden />
+        </div>
+      </header>
+
+      <!-- Dedicated Role Switcher Bar (Por / Syn / Moomin / Team — per board option) -->
+      <nav id="roleSwitcherBar" class="board-switcher-bar" aria-label="เลือกมุมมองตามหน้าที่ความรับผิดชอบ">
+        <div id="boardTabs" class="board-tabs" role="tablist"></div>
+        <div id="boardRoleBanner" class="board-role-banner"></div>
+      </nav>
+
+      <!-- Filter & Search Bar -->
+      <section class="filterbar" aria-label="ค้นหาและกรอง Post-it">
+        <div class="search-box">
+          <span class="search-icon" aria-hidden="true">🔍</span>
+          <input type="search" id="searchInput" placeholder="ค้นหาชื่อระบบ, โฟลเดอร์, คำสั่ง, SQL, Export, หน้าที่..." autocomplete="off" />
+        </div>
+
+        <div class="filter-group">
+          <span class="filter-label">หมวดหมู่:</span>
+          <div id="categoryFilters" class="chip-list"></div>
+        </div>
+
+        <div class="filter-group color-filter-group">
+          <span class="filter-label">สีโน้ต:</span>
+          <div id="colorFilters" class="color-dot-list"></div>
+        </div>
+
+        <button id="compactToggleBtn" class="btn btn-ghost btn-compact" title="สลับมุมมอง Post-it แบบเต็ม / แบบย่อ">📋 แบบย่อ</button>
+        <button id="clearFiltersBtn" class="btn btn-subtle hidden">ล้างตัวกรอง ✕</button>
+      </section>
+
+      <!-- Main Trello Kanban Board -->
+      <main class="board-viewport">
+        <div id="boardColumns" class="board-columns" aria-label="คอลัมน์บอร์ดงาน"></div>
+      </main>
     </div>
-  </header>
+  </div>
 
-  <!-- Dedicated Board Switcher (All / Por UX-UI / Syn Backend-SQL / Co-op) -->
-  <nav class="board-switcher-bar" aria-label="เลือกบอร์ดตามหน้าที่ความรับผิดชอบ">
-    <div id="boardTabs" class="board-tabs" role="tablist"></div>
-    <div id="boardRoleBanner" class="board-role-banner"></div>
-  </nav>
+  <!-- ========================================================================
+       MODALS & DRAWERS
+       ======================================================================== -->
 
-  <!-- Filter & Search Bar -->
-  <section class="filterbar" aria-label="ค้นหาและกรอง Post-it">
-    <div class="search-box">
-      <span class="search-icon" aria-hidden="true">🔍</span>
-      <input
-        type="search"
-        id="searchInput"
-        placeholder="ค้นหาชื่อระบบ, โฟลเดอร์, คำสั่ง, SQL, Export, หน้าที่..."
-        autocomplete="off"
-      />
-    </div>
-
-    <div class="filter-group">
-      <span class="filter-label">หมวดหมู่:</span>
-      <div id="categoryFilters" class="chip-list"></div>
-    </div>
-
-    <div class="filter-group color-filter-group">
-      <span class="filter-label">สีโน้ต:</span>
-      <div id="colorFilters" class="color-dot-list"></div>
-    </div>
-
-    <button id="compactToggleBtn" class="btn btn-ghost btn-compact" title="สลับมุมมอง Post-it แบบเต็ม / แบบย่อ">📋 แบบย่อ</button>
-    <button id="clearFiltersBtn" class="btn btn-subtle hidden">ล้างตัวกรอง ✕</button>
-  </section>
-
-  <!-- Main Trello Kanban Board -->
-  <main class="board-viewport">
-    <div id="boardColumns" class="board-columns" aria-label="คอลัมน์บอร์ดงาน"></div>
-  </main>
-
-  <!-- Card Detail Reader & Editor Modal (Big Post-it Style) -->
+  <!-- 1) Card Detail Reader & Editor Modal -->
   <div id="cardModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalHeading">
     <div id="cardModal" class="postit-modal note-yellow">
       <div class="modal-tape" aria-hidden="true"></div>
@@ -119,32 +275,24 @@
           <div class="modal-color-picker" id="modalColorPicker" aria-label="เลือกสี Post-it"></div>
         </div>
         <div class="modal-header-actions">
-          <button type="button" id="modalModeToggleBtn" class="btn btn-ink-outline btn-sm-pill" title="สลับระหว่างหน้าดูรายละเอียดและโหมดแก้ไข">✏️ แก้ไข</button>
+          <button type="button" id="modalModeToggleBtn" class="btn btn-ink-outline btn-sm-pill">✏️ แก้ไข</button>
           <button type="button" id="modalPinBtn" class="icon-btn" title="ปักหมุดไว้บนสุด">📌</button>
           <button type="button" id="modalDuplicateBtn" class="icon-btn" title="ทำสำเนาโน้ตนี้">📋</button>
           <button type="button" id="modalCloseBtn" class="icon-btn" title="ปิด (Esc)">✕</button>
         </div>
       </div>
 
-      <!-- READER VIEW (Rich Structured Detail View) -->
+      <!-- READER VIEW -->
       <div id="cardDetailView" class="detail-view">
         <div class="detail-meta-strip" id="detailMetaStrip"></div>
         <h2 id="detailTitle" class="detail-title"></h2>
         <div id="detailResourceRow" class="detail-resource-row"></div>
-
-        <!-- Role Split Panel (Por UX/UI vs Syn Backend/SQL) -->
         <div id="detailRolesGrid" class="detail-roles-grid"></div>
-
-        <!-- Deep Description -->
         <div class="detail-block">
           <div class="detail-block-label">📝 รายละเอียดระบบทั้งหมด</div>
           <div id="detailDescription" class="detail-description"></div>
         </div>
-
-        <!-- Technical Specs Grid -->
         <div id="detailSpecsGrid" class="detail-specs-grid"></div>
-
-        <!-- Interactive Live Checklist in Reader Mode -->
         <div class="checklist-section" id="detailChecklistBox">
           <div class="checklist-header">
             <label>☑️ รายการงาน / Checklist (ติ๊กอัปเดตได้ทันที)</label>
@@ -155,7 +303,6 @@
           </div>
           <ul id="detailChecklistItems" class="checklist-items"></ul>
         </div>
-
         <div class="modal-footer">
           <div class="detail-move-wrap">
             <label for="detailQuickMoveSelect">ย้ายคอลัมน์:</label>
@@ -171,21 +318,18 @@
       <!-- EDIT FORM VIEW -->
       <form id="cardForm" class="modal-body hidden">
         <input type="hidden" id="cardIdInput" />
-
         <div class="form-field">
           <label for="cardTitleInput">ชื่อระบบ / งาน</label>
           <input type="text" id="cardTitleInput" class="note-title-input" placeholder="เช่น ระบบแจ้งเตือนรีเซิร์ฟ, แก้บั๊กการาจ..." required />
         </div>
-
         <div class="form-field">
-          <label>บอร์ด / เจ้าของสคริปต์ (เลือกได้มากกว่า 1 คนสำหรับงานร่วม)</label>
+          <label>ผู้รับผิดชอบ (เลือกได้มากกว่า 1 คนสำหรับงานร่วม)</label>
           <div class="owner-checkbox-group" id="cardOwnerCheckboxes">
             <label class="owner-check-pill pill-por"><input type="checkbox" value="por" /> 🎨 Por — UX / UI</label>
             <label class="owner-check-pill pill-syn"><input type="checkbox" value="syn" /> ⚙️ Syn — Backend / SQL / Perf</label>
             <label class="owner-check-pill pill-moomin"><input type="checkbox" value="moomin" /> 🧊 Moomin — 3D Asset &amp; Model</label>
           </div>
         </div>
-
         <div class="form-grid">
           <div class="form-field">
             <label for="cardColumnSelect">สถานะ (คอลัมน์)</label>
@@ -217,44 +361,38 @@
             <input type="text" id="cardCommandsInput" placeholder="เช่น [F6], /admin, /impoundveh" />
           </div>
         </div>
-
         <div class="form-grid three-col">
           <div class="form-field">
             <label for="cardPorRoleInput">🎨 หน้าที่ฝั่ง Por (UX / UI)</label>
-            <input type="text" id="cardPorRoleInput" placeholder="เช่น HUD, SVG, เมนู, ไอคอน..." />
+            <input type="text" id="cardPorRoleInput" placeholder="เช่น HUD, SVG, เมนู..." />
           </div>
           <div class="form-field">
             <label for="cardSynRoleInput">⚙️ หน้าที่ฝั่ง Syn (Backend / SQL)</label>
-            <input type="text" id="cardSynRoleInput" placeholder="เช่น Server, SQL, Cache, AC..." />
+            <input type="text" id="cardSynRoleInput" placeholder="เช่น Server, SQL, Cache..." />
           </div>
           <div class="form-field">
             <label for="cardMoominRoleInput">🧊 หน้าที่ฝั่ง Moomin (3D / Model)</label>
-            <input type="text" id="cardMoominRoleInput" placeholder="เช่น โมเดล .ydr/.ydd, พร็อพ, แมพ..." />
+            <input type="text" id="cardMoominRoleInput" placeholder="เช่น โมเดล .ydr/.ydd, พร็อพ..." />
           </div>
         </div>
-
         <div class="form-grid">
           <div class="form-field">
             <label for="cardDatabaseInput">🗄️ ฐานข้อมูล / แคช (SQL / Storage)</label>
-            <input type="text" id="cardDatabaseInput" placeholder="เช่น MariaDB: owned_vehicles, KVP, RAM Cache" />
+            <input type="text" id="cardDatabaseInput" placeholder="เช่น MariaDB: owned_vehicles, KVP" />
           </div>
           <div class="form-field">
             <label for="cardPerfInput">⚡ Performance &amp; Security</label>
-            <input type="text" id="cardPerfInput" placeholder="เช่น 0.00ms Idle, Rate-limit, SafeRPC..." />
+            <input type="text" id="cardPerfInput" placeholder="เช่น 0.00ms Idle, Rate-limit" />
           </div>
         </div>
-
         <div class="form-field">
           <label for="cardExportsInput">🔌 Exports &amp; การเชื่อมโยง</label>
           <input type="text" id="cardExportsInput" placeholder="เช่น Server: SetWorld, Client: OpenMenu" />
         </div>
-
         <div class="form-field">
           <label for="cardDescInput">📝 รายละเอียดเชิงลึกทั้งหมด</label>
           <textarea id="cardDescInput" rows="5" placeholder="จดรายละเอียดว่าทำอะไรไปแล้วบ้าง เหลืออะไร หรือจุดที่ต้องเทส..."></textarea>
         </div>
-
-        <!-- Checklist Section -->
         <div class="checklist-section">
           <div class="checklist-header">
             <label>รายการย่อย (Checklist)</label>
@@ -269,7 +407,6 @@
             <button type="button" id="addChecklistBtn" class="btn btn-ink-outline">เพิ่ม</button>
           </div>
         </div>
-
         <div class="modal-footer">
           <button type="button" id="modalDeleteBtn" class="btn btn-danger-ghost">🗑️ ลบ Post-it</button>
           <div class="modal-footer-right">
@@ -281,7 +418,203 @@
     </div>
   </div>
 
-  <!-- Add / Edit Column Modal -->
+  <!-- 2) Create / Edit Board Modal -->
+  <div id="boardModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="boardModalTitle">
+    <div class="small-modal board-modal">
+      <div class="small-modal-header">
+        <h2 id="boardModalTitle">＋ สร้างบอร์ดใหม่</h2>
+        <button type="button" id="boardModalClose" class="icon-btn">✕</button>
+      </div>
+      <form id="boardForm" class="small-modal-body">
+        <input type="hidden" id="editBoardIdInput" />
+        <div class="form-field">
+          <label for="newBoardTitleInput">ชื่อบอร์ด</label>
+          <input type="text" id="newBoardTitleInput" placeholder="เช่น Season 2 Roadmap, 3D Assets Queue, Bug Tracker..." required maxlength="60" />
+        </div>
+        <div class="form-field">
+          <label for="newBoardSubtitleInput">คำอธิบายสั้นๆ</label>
+          <input type="text" id="newBoardSubtitleInput" placeholder="เช่น บอร์ดวางแผนอัปเดตแพตช์ใหญ่..." maxlength="120" />
+        </div>
+        <div class="form-field">
+          <label>เลือกไอคอนบอร์ด</label>
+          <div class="emoji-picker-row" id="boardEmojiPicker">
+            <button type="button" class="emoji-opt active" data-emoji="📌">📌</button>
+            <button type="button" class="emoji-opt" data-emoji="🚀">🚀</button>
+            <button type="button" class="emoji-opt" data-emoji="🎮">🎮</button>
+            <button type="button" class="emoji-opt" data-emoji="🧊">🧊</button>
+            <button type="button" class="emoji-opt" data-emoji="🎨">🎨</button>
+            <button type="button" class="emoji-opt" data-emoji="⚙️">⚙️</button>
+            <button type="button" class="emoji-opt" data-emoji="🐛">🐛</button>
+            <button type="button" class="emoji-opt" data-emoji="🗺️">🗺️</button>
+            <button type="button" class="emoji-opt" data-emoji="🚗">🚗</button>
+            <button type="button" class="emoji-opt" data-emoji="🏆">🏆</button>
+          </div>
+          <input type="hidden" id="newBoardIconInput" value="📌" />
+        </div>
+        <div class="form-grid">
+          <div class="form-field" id="boardTemplateField">
+            <label for="newBoardTemplateSelect">เทมเพลตคอลัมน์เริ่มต้น</label>
+            <select id="newBoardTemplateSelect">
+              <option value="kanban">💡 Kanban มาตรฐาน (4 คอลัมน์)</option>
+              <option value="sprint">🐛 Bug &amp; Sprint Tracker (5 คอลัมน์)</option>
+              <option value="asset3d">🧊 3D Asset Pipeline (5 คอลัมน์)</option>
+              <option value="blank">📌 บอร์ดเปล่า (2 คอลัมน์)</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="newBoardThemeSelect">ธีมประจำบอร์ด</label>
+            <select id="newBoardThemeSelect"></select>
+          </div>
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="newBoardRoleTabsInput" checked />
+          <span>เปิดแถบกรองแยกคน (Por / Syn / Moomin / Team) บนบอร์ดนี้</span>
+        </label>
+        <div class="modal-footer">
+          <button type="button" id="deleteBoardBtn" class="btn btn-danger-ghost hidden">🗑️ ลบบอร์ดนี้</button>
+          <div class="modal-footer-right">
+            <button type="button" id="boardCancelBtn" class="btn btn-ghost">ยกเลิก</button>
+            <button type="submit" class="btn btn-primary">💾 บันทึกบอร์ด</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 3) Join Board by Invite Code Modal -->
+  <div id="joinBoardBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="joinBoardTitle">
+    <div class="small-modal">
+      <div class="small-modal-header">
+        <h2 id="joinBoardTitle">🔑 เข้าร่วมบอร์ดทีมด้วยรหัสเชิญ</h2>
+        <button type="button" id="joinBoardClose" class="icon-btn">✕</button>
+      </div>
+      <form id="joinBoardForm" class="small-modal-body">
+        <p class="sync-hint">ขอรหัสเชิญ (Invite Code) จากเจ้าของบอร์ดในเมนู <strong>👥 สมาชิก &amp; แชร์บอร์ด</strong> แล้วนำมากรอกด้านล่างเพื่อเข้าทำงานร่วมกัน</p>
+        <div class="form-field">
+          <label for="joinCodeInput">รหัสเชิญ (Invite Code)</label>
+          <input type="text" id="joinCodeInput" class="code-input" placeholder="เช่น RRC-MAIN หรือ RRC-4821" required />
+        </div>
+        <div class="modal-footer">
+          <span></span>
+          <div class="modal-footer-right">
+            <button type="button" id="joinBoardCancel" class="btn btn-ghost">ยกเลิก</button>
+            <button type="submit" class="btn btn-primary">🚀 เข้าร่วมบอร์ด</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 4) Members & Share Board Modal -->
+  <div id="membersModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="membersModalTitle">
+    <div class="small-modal members-modal">
+      <div class="small-modal-header">
+        <h2 id="membersModalTitle">👥 สมาชิก &amp; แชร์บอร์ด</h2>
+        <button type="button" id="membersModalClose" class="icon-btn">✕</button>
+      </div>
+      <div class="small-modal-body">
+        <div class="invite-share-box">
+          <div>
+            <div class="invite-label">รหัสเชิญเข้าบอร์ดนี้ (Invite Code)</div>
+            <div id="shareInviteCodeText" class="invite-code-big">RRC-MAIN</div>
+          </div>
+          <button type="button" id="copyInviteCodeBtn" class="btn btn-primary">📋 คัดลอกรหัส</button>
+        </div>
+        <div class="form-field">
+          <label>สมาชิกในบอร์ดนี้</label>
+          <div id="membersList" class="members-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5) Theme Studio Side Drawer (Live Preview on Real Board!) -->
+  <div id="themeStudioBackdrop" class="drawer-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="themeStudioTitle">
+    <div class="theme-drawer">
+      <div class="theme-drawer-header">
+        <div>
+          <h2 id="themeStudioTitle">🎨 Theme Studio</h2>
+          <p class="drawer-sub">เลือกธีมสำเร็จรูป หรือออกแบบธีมใหม่เห็นผลสดทันที!</p>
+        </div>
+        <button type="button" id="themeStudioClose" class="icon-btn">✕</button>
+      </div>
+
+      <div class="theme-drawer-body">
+        <div class="drawer-section">
+          <div class="drawer-section-title">ธีมสำเร็จรูป &amp; ธีมที่บันทึกไว้</div>
+          <div id="themeSwatchGrid" class="theme-swatch-grid"></div>
+        </div>
+
+        <form id="customThemeForm" class="drawer-section theme-builder-box">
+          <div class="drawer-section-title">✨ สร้าง / ปรับแต่งธีมใหม่ (Live Preview)</div>
+          <input type="hidden" id="ctIdInput" />
+
+          <div class="form-grid">
+            <div class="form-field">
+              <label for="ctNameInput">ชื่อธีม</label>
+              <input type="text" id="ctNameInput" placeholder="เช่น Cyber Rerun, Ocean..." required maxlength="28" />
+            </div>
+            <div class="form-field">
+              <label for="ctEmojiInput">ไอคอน</label>
+              <input type="text" id="ctEmojiInput" value="🎨" maxlength="4" />
+            </div>
+          </div>
+
+          <div class="form-grid three-col">
+            <div class="form-field">
+              <label for="ctBg1Input">สีพื้นหลัง 1</label>
+              <input type="color" id="ctBg1Input" value="#1e1b4b" />
+            </div>
+            <div class="form-field">
+              <label for="ctBg2Input">สีพื้นหลัง 2</label>
+              <input type="color" id="ctBg2Input" value="#312e81" />
+            </div>
+            <div class="form-field">
+              <label for="ctAccentInput">สีปุ่มหลัก (Accent)</label>
+              <input type="color" id="ctAccentInput" value="#ec4899" />
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div class="form-field">
+              <label for="ctColBgInput">สีพื้นคอลัมน์</label>
+              <input type="color" id="ctColBgInput" value="#1e1b4b" />
+            </div>
+            <div class="form-field">
+              <label for="ctColAlphaInput">ความทึบคอลัมน์ (<span id="ctAlphaVal">74%</span>)</label>
+              <input type="range" id="ctColAlphaInput" min="20" max="95" value="74" />
+            </div>
+          </div>
+
+          <div class="form-field">
+            <label>ลายพื้นหลัง (Pattern)</label>
+            <div class="pattern-pills" id="ctPatternPills">
+              <button type="button" class="pat-pill active" data-pat="dots">จุด Dots</button>
+              <button type="button" class="pat-pill" data-pat="grid">ตาราง Grid</button>
+              <button type="button" class="pat-pill" data-pat="lines">เส้นสมุด</button>
+              <button type="button" class="pat-pill" data-pat="cork">ไม้ก๊อก</button>
+              <button type="button" class="pat-pill" data-pat="none">เรียบ</button>
+            </div>
+          </div>
+
+          <div class="form-field">
+            <label>โทนสีตัวอักษร</label>
+            <div class="pattern-pills" id="ctTonePills">
+              <button type="button" class="pat-pill" data-tone="light">☀️ พื้นสว่าง (ตัวเข้ม)</button>
+              <button type="button" class="pat-pill active" data-tone="dark">🌙 พื้นมืด (ตัวสว่าง)</button>
+            </div>
+          </div>
+
+          <div class="theme-builder-actions">
+            <button type="button" id="ctResetPreviewBtn" class="btn btn-ghost">คืนค่าเดิม</button>
+            <button type="submit" class="btn btn-primary">💾 บันทึก &amp; ใช้ธีมนี้</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6) Column Add / Edit Modal -->
   <div id="columnModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="columnModalTitle">
     <div class="small-modal">
       <div class="small-modal-header">
@@ -315,71 +648,42 @@
     </div>
   </div>
 
-  <!-- Supabase Team Sync & Identity Modal -->
+  <!-- 7) Supabase Cloud Settings Modal -->
   <div id="syncModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="syncModalTitle">
     <div class="small-modal sync-modal">
       <div class="small-modal-header">
-        <h2 id="syncModalTitle">☁️ ซิงค์บอร์ดแบบ Real-time (Supabase)</h2>
+        <h2 id="syncModalTitle">☁️ เชื่อมต่อ Supabase Cloud (Realtime)</h2>
         <button type="button" id="syncModalClose" class="icon-btn">✕</button>
       </div>
-
-      <div id="syncStatusBox" class="sync-status-box">
-        กำลังตรวจสอบสถานะการเชื่อมต่อ...
-      </div>
-
+      <div id="syncStatusBox" class="sync-status-box"></div>
       <form id="syncForm" class="small-modal-body">
         <div class="form-field">
-          <label>เลือกชื่อของคุณ (แสดงเวลาแก้ไข &amp; สถานะออนไลน์)</label>
-          <div class="identity-pills" id="identityPills">
-            <button type="button" class="id-pill" data-pick-actor="🎨 Por">🎨 Por</button>
-            <button type="button" class="id-pill" data-pick-actor="⚙️ Syn">⚙️ Syn</button>
-            <button type="button" class="id-pill" data-pick-actor="🧊 Moomin">🧊 Moomin</button>
-          </div>
-          <input type="text" id="syncActorInput" placeholder="หรือพิมพ์ชื่อเอง เช่น Dev4..." maxlength="36" />
+          <label for="syncUrlInput">Supabase Project URL</label>
+          <input type="text" id="syncUrlInput" placeholder="https://xxxxxxxxxxxx.supabase.co" />
         </div>
-
         <div class="form-field">
-          <label for="syncPinInput">รหัสผ่านทีม (Team PIN — ป้องกันคนนอกแก้ไข)</label>
-          <input type="password" id="syncPinInput" placeholder="ใส่ Team PIN (ค่าเริ่มต้นจาก SQL: RRC2026)" autocomplete="off" />
+          <label for="syncKeyInput">Supabase Publishable / Anon Key</label>
+          <input type="text" id="syncKeyInput" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." />
         </div>
-
-        <details id="syncConnDetails" class="sync-details">
-          <summary>🔧 ตั้งค่าการเชื่อมต่อ Supabase (Project URL &amp; Anon Key)</summary>
-          <div class="sync-details-body">
-            <div class="form-field">
-              <label for="syncUrlInput">Supabase Project URL</label>
-              <input type="text" id="syncUrlInput" placeholder="https://xxxxxxxxxxxx.supabase.co" />
-            </div>
-            <div class="form-field">
-              <label for="syncKeyInput">Supabase Anon / Publishable Key</label>
-              <input type="text" id="syncKeyInput" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." />
-            </div>
-            <div class="form-field">
-              <label for="syncBoardIdInput">Board Room ID</label>
-              <input type="text" id="syncBoardIdInput" value="main" placeholder="main" />
-            </div>
-            <p class="sync-hint">
-              💡 ใส่ URL และ Anon Key ในไฟล์ <code>supabase-config.js</code> บน GitHub เพื่อให้ทุกคนในทีมเชื่อมต่ออัตโนมัติโดยไม่ต้องกรอกเอง
-            </p>
-          </div>
-        </details>
-
+        <p class="sync-hint">
+          💡 เมื่อเชื่อมต่อ Supabase แล้ว ระบบ <strong>Login / Register, หลายบอร์ด, รหัสเชิญทีม, Theme Studio และ Post-it</strong> จะซิงค์ข้ามเครื่องแบบ Real-time ทั้งหมด (รันไฟล์ <code>supabase-schema.sql</code> ครั้งเดียว)
+        </p>
         <div class="modal-footer">
-          <button type="button" id="syncForcePushBtn" class="btn btn-ghost hidden" title="อัปโหลดข้อมูลบอร์ดปัจจุบันขึ้นฐานข้อมูล Supabase">⬆️ ส่งข้อมูลขึ้น Cloud</button>
+          <button type="button" id="syncDisconnectBtn" class="btn btn-danger-ghost hidden">ตัดการเชื่อมต่อ</button>
           <div class="modal-footer-right">
             <button type="button" id="syncCancelBtn" class="btn btn-ghost">ปิด</button>
-            <button type="submit" class="btn btn-primary">🔗 เชื่อมต่อ &amp; ปลดล็อก</button>
+            <button type="submit" class="btn btn-primary">🔗 บันทึก &amp; เชื่อมต่อ</button>
           </div>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- Live Activity Feed Modal -->
+  <!-- 8) Live Activity Feed Modal -->
   <div id="activityModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="activityModalTitle">
     <div class="small-modal activity-modal">
       <div class="small-modal-header">
-        <h2 id="activityModalTitle">📜 ประวัติการอัปเดตล่าสุดของทีม</h2>
+        <h2 id="activityModalTitle">📜 ประวัติการอัปเดตล่าสุดของบอร์ดนี้</h2>
         <button type="button" id="activityModalClose" class="icon-btn">✕</button>
       </div>
       <div id="activityList" class="activity-list">
@@ -393,6 +697,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./supabase-config.js"></script>
+  <script src="./themes.js"></script>
   <script src="./default-data.js"></script>
   <script src="./app.js"></script>
 </body>

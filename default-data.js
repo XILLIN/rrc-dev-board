@@ -1509,3 +1509,43 @@ window.RRC_DEFAULT_BOARD = {
     }
   ]
 };
+
+
+window.RRC_BOARD_TEMPLATES = {
+  kanban: {
+    name: "Kanban มาตรฐาน (4 คอลัมน์)",
+    columns: [
+      { id: "col-todo", title: "ไอเดีย / รอทำ", emoji: "💡", accent: "#f59e0b" },
+      { id: "col-doing", title: "กำลังดำเนินการ", emoji: "🛠️", accent: "#3b82f6" },
+      { id: "col-test", title: "รอตรวจสอบ / เทส", emoji: "🧪", accent: "#a855f7" },
+      { id: "col-done", title: "เสร็จแล้ว", emoji: "✅", accent: "#10b981" }
+    ]
+  },
+  sprint: {
+    name: "Bug & Sprint Tracker (5 คอลัมน์)",
+    columns: [
+      { id: "col-backlog", title: "Backlog", emoji: "📥", accent: "#64748b" },
+      { id: "col-bug", title: "บั๊กด่วน", emoji: "🔥", accent: "#ef4444" },
+      { id: "col-fixing", title: "กำลังแก้", emoji: "🔧", accent: "#3b82f6" },
+      { id: "col-qa", title: "QA / เทส", emoji: "🧪", accent: "#a855f7" },
+      { id: "col-done", title: "อัปขึ้นเซิร์ฟแล้ว", emoji: "🚀", accent: "#10b981" }
+    ]
+  },
+  asset3d: {
+    name: "3D Asset & Model Pipeline (5 คอลัมน์)",
+    columns: [
+      { id: "col-brief", title: "บรีฟ / คอนเซปต์", emoji: "📝", accent: "#f59e0b" },
+      { id: "col-model", title: "ปั้นโมเดล 3D", emoji: "🧊", accent: "#ea580c" },
+      { id: "col-tex", title: "ทำ Texture / Meta", emoji: "🎨", accent: "#ec4899" },
+      { id: "col-ingame", title: "เทสในเกม", emoji: "🎮", accent: "#8b5cf6" },
+      { id: "col-done", title: "พร้อมลงเซิร์ฟ", emoji: "✅", accent: "#10b981" }
+    ]
+  },
+  blank: {
+    name: "บอร์ดเปล่า (2 คอลัมน์)",
+    columns: [
+      { id: "col-todo", title: "รายการงาน", emoji: "📌", accent: "#3b82f6" },
+      { id: "col-done", title: "เสร็จแล้ว", emoji: "✅", accent: "#10b981" }
+    ]
+  }
+};
