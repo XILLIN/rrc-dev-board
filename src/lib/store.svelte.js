@@ -1,6 +1,7 @@
 import { BOARD_TEMPLATES, AVATAR_PRESETS } from './defaultData.js';
 import { BUILTIN_THEMES, applyThemeConfig } from './themes.js';
 import { isSupabaseConfigured, supabaseRest } from './supabase.js';
+import { extractBoardSnapshot, mergeBoardConflict } from './merge.js';
 
 const LOCAL_BOARDS_KEY = 'glassboard_local_boards_v1';
 const LOCAL_THEMES_KEY = 'glassboard_local_themes_v1';
@@ -144,6 +145,7 @@ function createAppStore() {
     connected: false,
     saving: false,
     syncing: false,
+    pendingSync: false,
     lastSyncAt: '',
     lastError: ''
   });
@@ -164,6 +166,8 @@ function createAppStore() {
   let pollInFlight = false;
   let focusListenersBound = false;
   let cloudPushChain = Promise.resolve();
+  const syncedSnapshots = new Map();
+  const pendingWrites = new Map();
 
   function savePrefs() {
     writeJson(LOCAL_PREFS_KEY, {
@@ -418,7 +422,11 @@ function createAppStore() {
 
   function onWindowRefocus() {
     if (!document.hidden && currentUser?.isCloud && activeBoard) {
-      pollActiveBoard({ includeRelations: true });
+      if (pendingWrites.has(activeBoard.id)) {
+        flushPendingSync(activeBoard);
+      } else {
+        pollActiveBoard({ includeRelations: true });
+      }
     }
   }
 
@@ -430,8 +438,97 @@ function createAppStore() {
     if (focusListenersBound && typeof window !== 'undefined') {
       document.removeEventListener('visibilitychange', onWindowRefocus);
       window.removeEventListener('focus', onWindowRefocus);
+      window.removeEventListener('online', onWindowRefocus);
       focusListenersBound = false;
     }
+  }
+
+  async function pushBoardWithMerge(board, actor, actionLabel) {
+    let mergedWith = '';
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const data = await supabaseRest.rest.rpc('save_app_board', {
+        p_board_id: board.id,
+        p_title: board.title,
+        p_subtitle: board.subtitle || '',
+        p_icon: board.icon || '📌',
+        p_theme_id: board.themeId || 'liquid-aurora',
+        p_use_role_tabs: Boolean(board.useMemberTabs),
+        p_data: { columns: board.columns, cards: board.cards },
+        p_expected_version: board.version || 1,
+        p_actor: actor,
+        p_action: actionLabel || 'อัปเดตบอร์ด'
+      });
+
+      if (data?.ok) {
+        board.version = Number(data.version || board.version + 1);
+        syncedSnapshots.set(board.id, extractBoardSnapshot(board));
+        pendingWrites.delete(board.id);
+        cloud.pendingSync = pendingWrites.size > 0;
+        cloud.lastError = '';
+        cloud.connected = true;
+        cloud.lastSyncAt = new Date().toISOString();
+        if (mergedWith) {
+          addToast(`🔀 ผสานการแก้ไขร่วมกับ ${mergedWith} อัตโนมัติแล้ว`);
+        }
+        return true;
+      }
+
+      if (data?.error === 'VERSION_CONFLICT' && data.board) {
+        const fresh = cloudRowToBoard(data.board);
+        const base = syncedSnapshots.get(board.id) || extractBoardSnapshot(fresh);
+        const { merged, differsFromRemote } = mergeBoardConflict(base, board, fresh);
+
+        board.version = fresh.version;
+        board.title = merged.title;
+        board.subtitle = merged.subtitle;
+        board.icon = merged.icon;
+        board.themeId = merged.themeId;
+        board.useMemberTabs = merged.useMemberTabs;
+        board.columns = merged.columns;
+        board.cards = merged.cards;
+        syncedSnapshots.set(board.id, extractBoardSnapshot(fresh));
+        syncBodyTheme();
+        mergedWith = data.updated_by || 'เพื่อนร่วมทีม';
+
+        if (!differsFromRemote) {
+          pendingWrites.delete(board.id);
+          cloud.pendingSync = pendingWrites.size > 0;
+          cloud.lastError = '';
+          cloud.connected = true;
+          addToast(`⚡ ซิงค์เวอร์ชันล่าสุดจาก ${mergedWith} แล้ว`);
+          return true;
+        }
+        // Retry save_app_board with merged board state against fresh.version
+        continue;
+      }
+
+      if (data?.error === 'FORBIDDEN') {
+        pendingWrites.delete(board.id);
+        cloud.pendingSync = pendingWrites.size > 0;
+        addToast('🔒 บัญชีของคุณมีสิทธิ์ดูอย่างเดียวในบอร์ดนี้');
+        return false;
+      }
+
+      break;
+    }
+    return false;
+  }
+
+  function flushPendingSync(board) {
+    if (!board || !pendingWrites.has(board.id) || !currentUser?.isCloud || !cloud.configured) return;
+    const pending = pendingWrites.get(board.id);
+    cloudPushChain = cloudPushChain.then(async () => {
+      if (!pendingWrites.has(board.id)) return;
+      cloud.saving = true;
+      try {
+        const ok = await pushBoardWithMerge(board, pending.actor, pending.actionLabel);
+        if (ok) addToast('☁️ ซิงค์ข้อมูลที่ค้างไว้ขึ้น Cloud เรียบร้อย');
+      } catch (err) {
+        cloud.lastError = err?.message || 'ซิงค์ไม่สำเร็จ';
+      } finally {
+        cloud.saving = false;
+      }
+    });
   }
 
   async function pollActiveBoard({ force = false, includeRelations = false, showUpToDateToast = false } = {}) {
@@ -439,6 +536,12 @@ function createAppStore() {
     if (cloud.saving || pollInFlight) return;
 
     const board = activeBoard;
+    // Never overwrite unsaved offline edits during poll; try flushing them via 3-way merge instead
+    if (pendingWrites.has(board.id)) {
+      flushPendingSync(board);
+      return;
+    }
+
     pollInFlight = true;
     if (force) cloud.syncing = true;
 
@@ -487,6 +590,7 @@ function createAppStore() {
             board.columns = freshRow.data.columns || board.columns;
             board.cards = freshRow.data.cards || board.cards;
           }
+          syncedSnapshots.set(board.id, extractBoardSnapshot(board));
           syncBodyTheme();
           addToast(`⚡ ${freshRow.updated_by || 'เพื่อนร่วมทีม'}: ${freshRow.last_action || 'อัปเดตบอร์ด'}`);
         } else if (showUpToDateToast) {
@@ -537,12 +641,17 @@ function createAppStore() {
     if (typeof window !== 'undefined') {
       document.addEventListener('visibilitychange', onWindowRefocus);
       window.addEventListener('focus', onWindowRefocus);
+      window.addEventListener('online', onWindowRefocus);
       focusListenersBound = true;
     }
   }
 
   async function syncNow() {
     if (!currentUser?.isCloud || !activeBoard) return;
+    if (pendingWrites.has(activeBoard.id)) {
+      flushPendingSync(activeBoard);
+      return;
+    }
     await pollActiveBoard({ force: true, includeRelations: true, showUpToDateToast: true });
   }
 
@@ -555,6 +664,9 @@ function createAppStore() {
       ]);
 
       workspace.boards = Array.isArray(rows) ? rows.map(cloudRowToBoard) : [];
+      syncedSnapshots.clear();
+      workspace.boards.forEach((b) => syncedSnapshots.set(b.id, extractBoardSnapshot(b)));
+
       if (workspace.boards.length > 0) {
         if (!workspace.boards.some((b) => b.id === workspace.activeBoardId)) {
           workspace.activeBoardId = workspace.boards[0].id;
@@ -610,35 +722,12 @@ function createAppStore() {
     cloudPushChain = cloudPushChain.then(async () => {
       cloud.saving = true;
       try {
-        const data = await supabaseRest.rest.rpc('save_app_board', {
-          p_board_id: board.id,
-          p_title: board.title,
-          p_subtitle: board.subtitle || '',
-          p_icon: board.icon || '📌',
-          p_theme_id: board.themeId || 'liquid-aurora',
-          p_use_role_tabs: Boolean(board.useMemberTabs),
-          p_data: { columns: board.columns, cards: board.cards },
-          p_expected_version: board.version || 1,
-          p_actor: actor,
-          p_action: actionLabel || 'อัปเดตบอร์ด'
-        });
-
-        if (data?.ok) {
-          board.version = Number(data.version || board.version + 1);
-          cloud.lastError = '';
-          cloud.connected = true;
-          cloud.lastSyncAt = new Date().toISOString();
-        } else if (data?.error === 'VERSION_CONFLICT' && data.board) {
-          const fresh = cloudRowToBoard(data.board);
-          Object.assign(board, fresh, { members: board.members, activities: board.activities });
-          syncBodyTheme();
-          addToast(`⚠️ ${data.updated_by || 'เพื่อนร่วมทีม'} เพิ่งอัปเดต โหลดเวอร์ชันล่าสุดให้แล้ว`);
-        } else if (data?.error === 'FORBIDDEN') {
-          addToast('🔒 บัญชีของคุณมีสิทธิ์ดูอย่างเดียวในบอร์ดนี้');
-        }
+        await pushBoardWithMerge(board, actor, actionLabel);
       } catch (err) {
+        pendingWrites.set(board.id, { actor, actionLabel });
+        cloud.pendingSync = true;
         cloud.lastError = err?.message || 'ซิงค์ไม่สำเร็จ';
-        addToast('⚠️ บันทึกผ่าน REST API ไม่สำเร็จ');
+        addToast('📡 ออฟไลน์/ซิงค์ไม่สำเร็จ — เก็บไว้รอซิงค์อัตโนมัติเมื่อต่อเน็ต');
       } finally {
         cloud.saving = false;
       }
@@ -802,18 +891,30 @@ function createAppStore() {
     currentUser.avatarColor = avatarColor;
 
     if (currentUser.isCloud && cloud.configured) {
+      const profileSyncPromise = supabaseRest.rest
+        .rpc('update_my_profile', {
+          p_display_name: displayName,
+          p_role_tag: roleTag,
+          p_avatar_emoji: avatarEmoji,
+          p_avatar_color: avatarColor
+        })
+        .catch(() =>
+          // Graceful fallback if update_my_profile RPC hasn't been migrated yet
+          supabaseRest.rest.upsert(
+            'profiles',
+            {
+              id: currentUser.id,
+              display_name: displayName,
+              role_tag: roleTag,
+              avatar_emoji: avatarEmoji,
+              avatar_color: avatarColor
+            },
+            'id'
+          )
+        );
+
       await Promise.all([
-        supabaseRest.rest.upsert(
-          'profiles',
-          {
-            id: currentUser.id,
-            display_name: displayName,
-            role_tag: roleTag,
-            avatar_emoji: avatarEmoji,
-            avatar_color: avatarColor
-          },
-          'id'
-        ),
+        profileSyncPromise,
         supabaseRest.auth.updateUser({
           data: {
             display_name: displayName,
@@ -861,7 +962,10 @@ function createAppStore() {
     workspace.boards = [];
     workspace.activeBoardId = null;
     workspace.customThemes = [];
+    syncedSnapshots.clear();
+    pendingWrites.clear();
     cloud.connected = false;
+    cloud.pendingSync = false;
     cloud.lastSyncAt = '';
     syncBodyTheme();
     addToast('ออกจากระบบเรียบร้อยแล้ว');
@@ -942,6 +1046,7 @@ function createAppStore() {
     }
 
     workspace.boards = [...workspace.boards, newBoard];
+    syncedSnapshots.set(newBoard.id, extractBoardSnapshot(newBoard));
     await selectBoard(newBoard.id);
     addToast(`สร้างบอร์ด "${newBoard.icon} ${newBoard.title}" แล้ว (รหัสเชิญ: ${newBoard.inviteCode})`);
   }

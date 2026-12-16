@@ -222,4 +222,8 @@ export function applyThemeConfig(config, themeId = 'liquid-aurora') {
 
   root.style.setProperty('--accent-primary', accent);
   root.style.setProperty('--accent-glow', rgba(accent, 0.32));
+
+  // Keep iOS/Android PWA status bar color seamlessly matched to active theme
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute('content', bg1);
 }

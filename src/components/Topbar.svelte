@@ -112,15 +112,18 @@
             <button
               type="button"
               class="sync-pill sync-pill-btn"
-              class:sync-live={store.cloud.connected && !store.cloud.lastError}
-              class:sync-error={Boolean(store.cloud.lastError)}
+              class:sync-live={store.cloud.connected && !store.cloud.lastError && !store.cloud.pendingSync}
+              class:sync-pending={store.cloud.pendingSync}
+              class:sync-error={Boolean(store.cloud.lastError) && !store.cloud.pendingSync}
               title="คลิกเพื่อซิงค์บอร์ดผ่าน REST API ทันที (อัตโนมัติทุก 4 วิ)"
               onclick={() => store.syncNow()}
             >
-              {#if store.cloud.lastError}
-                ⚠ ซิงค์ขัดข้อง (ลองใหม่)
-              {:else if store.cloud.saving || store.cloud.syncing}
+              {#if store.cloud.saving || store.cloud.syncing}
                 ☁️ กำลังซิงค์...
+              {:else if store.cloud.pendingSync}
+                🟠 รอซิงค์ (ลองใหม่)
+              {:else if store.cloud.lastError}
+                ⚠ ซิงค์ขัดข้อง (ลองใหม่)
               {:else if store.cloud.connected}
                 🟢 REST Sync
               {:else}

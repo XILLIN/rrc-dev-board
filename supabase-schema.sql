@@ -363,10 +363,53 @@ begin
 end;
 $$;
 
+create or replace function public.update_my_profile(
+  p_display_name text,
+  p_role_tag text,
+  p_avatar_emoji text,
+  p_avatar_color text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_name text := left(coalesce(nullif(trim(p_display_name), ''), 'Member'), 40);
+  v_role_tag text := left(coalesce(nullif(trim(p_role_tag), ''), 'Member'), 32);
+  v_emoji text := left(coalesce(nullif(trim(p_avatar_emoji), ''), '✨'), 8);
+  v_color text := left(coalesce(nullif(trim(p_avatar_color), ''), '#007aff'), 24);
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'UNAUTHENTICATED');
+  end if;
+
+  insert into public.profiles (id, display_name, role_tag, avatar_emoji, avatar_color)
+  values (v_uid, v_name, v_role_tag, v_emoji, v_color)
+  on conflict (id) do update
+  set display_name = excluded.display_name,
+      role_tag = excluded.role_tag,
+      avatar_emoji = excluded.avatar_emoji,
+      avatar_color = excluded.avatar_color;
+
+  -- Propagate updated profile identity to all shared boards without touching role
+  update public.app_board_members
+  set display_name = v_name,
+      role_tag = v_role_tag,
+      avatar_emoji = v_emoji,
+      avatar_color = v_color
+  where user_id = v_uid;
+
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
 grant execute on function public.create_app_board(text, text, text, text, text, text, boolean, jsonb, text, text, text, text) to authenticated;
 grant execute on function public.join_board_by_code(text, text, text, text, text) to authenticated;
 grant execute on function public.update_board_member_role(text, uuid, text) to authenticated;
 grant execute on function public.save_app_board(text, text, text, text, text, boolean, jsonb, bigint, text, text) to authenticated;
+grant execute on function public.update_my_profile(text, text, text, text) to authenticated;
 
 -- เปิด Supabase Realtime
 do $$

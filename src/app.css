@@ -681,10 +681,12 @@ body[data-tone="dark"] .auth-success { color: #6ee7b7; }
   flex-shrink: 0;
 }
 .sync-pill.sync-live { color: #059669; background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.35); }
+.sync-pill.sync-pending { color: #b45309; background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.40); }
 .sync-pill.sync-error { color: #dc2626; background: rgba(239, 68, 68, 0.16); }
 .sync-pill-btn { cursor: pointer; transition: transform 0.14s ease, filter 0.14s ease; }
 .sync-pill-btn:hover { transform: translateY(-1px); filter: brightness(1.04); }
 body[data-tone="dark"] .sync-pill.sync-live { color: #6ee7b7; }
+body[data-tone="dark"] .sync-pill.sync-pending { color: #fcd34d; }
 
 .presence-pill {
   font-size: 0.71rem;
@@ -1062,6 +1064,40 @@ body[data-tone="dark"] .viewer-pill { color: #fcd34d; }
 .card-footer-right { display: flex; align-items: center; gap: 6px; }
 .quick-done-btn { border: 1px solid rgba(21, 128, 61, 0.35); background: rgba(255, 255, 255, 0.65); color: #166534; font-size: 0.69rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; cursor: pointer; }
 .quick-done-btn:hover { background: #16a34a; color: #fff; border-color: #16a34a; }
+
+.touch-move-btns { display: none; align-items: center; gap: 3px; }
+.touch-step-btn {
+  border: 1px solid rgba(34, 31, 26, 0.2);
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--note-ink);
+  width: 24px;
+  height: 22px;
+  border-radius: 7px;
+  font-size: 0.66rem;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.touch-step-btn:active { background: var(--accent-primary); color: #fff; border-color: transparent; }
+
+@media (hover: none), (pointer: coarse), (max-width: 960px) {
+  .touch-move-btns { display: inline-flex; }
+  .card-hover-tools { opacity: 0.85; }
+}
+
+.touch-drag-ghost {
+  position: fixed;
+  z-index: 250;
+  pointer-events: none;
+  padding: 14px 16px;
+  border-radius: 8px 8px 20px 8px;
+  color: var(--note-ink);
+  box-shadow: 0 24px 48px rgba(15, 23, 42, 0.32), 0 6px 16px rgba(15, 23, 42, 0.16);
+  transform: rotate(2.2deg) scale(1.04);
+  opacity: 0.96;
+}
+.touch-drag-ghost-label { font-size: 0.7rem; font-weight: 700; opacity: 0.72; margin-bottom: 4px; }
+.touch-drag-ghost-title { font-family: var(--font-note); font-size: 0.98rem; font-weight: 700; line-height: 1.3; }
 
 .drop-indicator { height: 4px; border-radius: 999px; background: var(--accent-primary); box-shadow: 0 0 10px var(--accent-glow); margin: -5px 0; pointer-events: none; }
 

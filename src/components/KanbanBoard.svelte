@@ -7,9 +7,20 @@
     todayIso
   } from '../lib/store.svelte.js';
 
+  let viewportEl = $state(null);
+
+  // Desktop & shared drag target state
   let draggedCardId = $state(null);
   let dragOverColId = $state(null);
   let dragBeforeCardId = $state(null);
+
+  // Mobile touch long-press drag state
+  let touchDrag = $state(null); // { cardId, title, color, x, y, width, offsetX, offsetY }
+  let longPressTimer = null;
+  let touchOrigin = null;
+  let suppressClickUntil = 0;
+  let autoScrollRaf = null;
+  let lastPointerPos = { x: 0, y: 0 };
 
   let composerColId = $state(null);
   let composerText = $state('');
@@ -68,6 +79,7 @@
     composerText = '';
   }
 
+  // Desktop HTML5 Drag & Drop
   function onDragOverZone(e, colId) {
     if (!store.canEditActiveBoard) return;
     e.preventDefault();
@@ -96,15 +108,180 @@
     dragOverColId = null;
     dragBeforeCardId = null;
   }
+
+  // =========================================================================
+  // Mobile Touch Drag & Drop (Long-press 260ms + Edge Auto-Scroll)
+  // =========================================================================
+  function preventTouchScroll(e) {
+    if (touchDrag) e.preventDefault();
+  }
+
+  function updateTouchDropTarget(clientX, clientY) {
+    const els = document.elementsFromPoint(clientX, clientY);
+    const colEl = els.find((el) => el.classList?.contains('board-column'));
+    if (!colEl) {
+      dragOverColId = null;
+      dragBeforeCardId = null;
+      return;
+    }
+
+    const colId = colEl.dataset.colId;
+    dragOverColId = colId;
+
+    const zone = colEl.querySelector('.column-cards');
+    if (!zone) {
+      dragBeforeCardId = null;
+      return;
+    }
+
+    const cardEls = [...zone.querySelectorAll('.postit-card:not(.dragging)')];
+    const after = cardEls.reduce(
+      (closest, child) => {
+        const box = child.getBoundingClientRect();
+        const offset = clientY - box.top - box.height / 2;
+        if (offset < 0 && offset > closest.offset) return { offset, id: child.dataset.cardId };
+        return closest;
+      },
+      { offset: Number.NEGATIVE_INFINITY, id: null }
+    );
+    dragBeforeCardId = after.id;
+  }
+
+  function runTouchAutoScroll() {
+    if (!touchDrag || !viewportEl) {
+      autoScrollRaf = null;
+      return;
+    }
+    const rect = viewportEl.getBoundingClientRect();
+    const edge = 64;
+    const { x, y } = lastPointerPos;
+
+    if (x < rect.left + edge) {
+      viewportEl.scrollLeft -= Math.ceil(((rect.left + edge - x) / edge) * 14);
+    } else if (x > rect.right - edge) {
+      viewportEl.scrollLeft += Math.ceil(((x - (rect.right - edge)) / edge) * 14);
+    }
+
+    // Also auto-scroll hovered column vertically
+    const els = document.elementsFromPoint(x, y);
+    const cardsEl = els.find((el) => el.classList?.contains('column-cards'));
+    if (cardsEl) {
+      const cRect = cardsEl.getBoundingClientRect();
+      if (y < cRect.top + 48) cardsEl.scrollTop -= 8;
+      else if (y > cRect.bottom - 48) cardsEl.scrollTop += 8;
+    }
+
+    autoScrollRaf = requestAnimationFrame(runTouchAutoScroll);
+  }
+
+  function cleanupTouchDrag(commit = false) {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+    if (autoScrollRaf) {
+      cancelAnimationFrame(autoScrollRaf);
+      autoScrollRaf = null;
+    }
+    window.removeEventListener('pointermove', onWindowTouchMove);
+    window.removeEventListener('pointerup', onWindowTouchEnd);
+    window.removeEventListener('pointercancel', onWindowTouchCancel);
+    window.removeEventListener('touchmove', preventTouchScroll, { passive: false });
+
+    if (commit && touchDrag && dragOverColId) {
+      store.moveCard(touchDrag.cardId, dragOverColId, dragBeforeCardId);
+    }
+    if (touchDrag) {
+      suppressClickUntil = Date.now() + 220;
+    }
+
+    touchOrigin = null;
+    touchDrag = null;
+    draggedCardId = null;
+    dragOverColId = null;
+    dragBeforeCardId = null;
+  }
+
+  function onWindowTouchMove(e) {
+    lastPointerPos = { x: e.clientX, y: e.clientY };
+
+    if (!touchDrag) {
+      if (!touchOrigin) return;
+      const dx = e.clientX - touchOrigin.x;
+      const dy = e.clientY - touchOrigin.y;
+      if (Math.hypot(dx, dy) > 10) {
+        // User is scrolling naturally -> cancel long-press drag
+        cleanupTouchDrag(false);
+      }
+      return;
+    }
+
+    touchDrag = {
+      ...touchDrag,
+      x: e.clientX - touchDrag.offsetX,
+      y: e.clientY - touchDrag.offsetY
+    };
+    updateTouchDropTarget(e.clientX, e.clientY);
+  }
+
+  function onWindowTouchEnd() {
+    cleanupTouchDrag(true);
+  }
+
+  function onWindowTouchCancel() {
+    cleanupTouchDrag(false);
+  }
+
+  function onCardPointerDown(e, card) {
+    if (!store.canEditActiveBoard) return;
+    if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+    if (e.target.closest('button, input, textarea, select, a')) return;
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    touchOrigin = { x: e.clientX, y: e.clientY };
+    lastPointerPos = { x: e.clientX, y: e.clientY };
+
+    window.addEventListener('pointermove', onWindowTouchMove);
+    window.addEventListener('pointerup', onWindowTouchEnd);
+    window.addEventListener('pointercancel', onWindowTouchCancel);
+
+    longPressTimer = setTimeout(() => {
+      longPressTimer = null;
+      if (navigator.vibrate) {
+        try { navigator.vibrate(18); } catch {}
+      }
+      draggedCardId = card.id;
+      touchDrag = {
+        cardId: card.id,
+        title: card.title,
+        color: card.color || 'yellow',
+        x: rect.left,
+        y: rect.top,
+        width: rect.width,
+        offsetX: lastPointerPos.x - rect.left,
+        offsetY: lastPointerPos.y - rect.top
+      };
+      window.addEventListener('touchmove', preventTouchScroll, { passive: false });
+      updateTouchDropTarget(lastPointerPos.x, lastPointerPos.y);
+      autoScrollRaf = requestAnimationFrame(runTouchAutoScroll);
+    }, 260);
+  }
+
+  function stepMoveCard(e, card, colIndex, dir) {
+    e.stopPropagation();
+    const cols = store.activeBoard?.columns || [];
+    const target = cols[colIndex + dir];
+    if (target) store.moveCard(card.id, target.id, null);
+  }
 </script>
 
-<main class="board-viewport">
+<main class="board-viewport" bind:this={viewportEl}>
   {#if store.activeBoard}
     <div class="board-columns" aria-label="คอลัมน์บอร์ดงาน">
       {#each store.activeBoard.columns as col, colIndex (col.id)}
         {@const colCards = getColCards(col.id)}
         {@const colTotal = getColMemberTotal(col.id)}
-        <section class="board-column" class:drag-over={dragOverColId === col.id}>
+        <section class="board-column" data-col-id={col.id} class:drag-over={dragOverColId === col.id}>
           <div class="column-accent-bar" style="background: {col.accent || '#007aff'}"></div>
           <div class="column-header">
             <div class="column-title-wrap">
@@ -193,6 +370,7 @@
                   draggable={store.canEditActiveBoard}
                   data-card-id={card.id}
                   style="--rot: {rot}deg; --tape-rot: {(rot * -1.1).toFixed(1)}deg;"
+                  onpointerdown={(e) => onCardPointerDown(e, card)}
                   ondragstart={(e) => {
                     if (!store.canEditActiveBoard) return;
                     draggedCardId = card.id;
@@ -200,7 +378,10 @@
                     e.dataTransfer.setData('text/plain', card.id);
                   }}
                   ondragend={() => { draggedCardId = null; dragOverColId = null; dragBeforeCardId = null; }}
-                  onclick={() => (store.ui.cardModal = { open: true, cardId: card.id, mode: 'read', defaultColId: col.id })}
+                  onclick={() => {
+                    if (Date.now() < suppressClickUntil) return;
+                    store.ui.cardModal = { open: true, cardId: card.id, mode: 'read', defaultColId: col.id };
+                  }}
                 >
                   <div class="card-top-row">
                     <div class="card-badges">
@@ -289,8 +470,34 @@
                   {/if}
 
                   <div class="card-footer">
-                    <span>📖 คลิกดูรายละเอียด</span>
+                    <span>📖 ดูรายละเอียด</span>
                     <div class="card-footer-right">
+                      {#if store.canEditActiveBoard && store.activeBoard.columns.length > 1}
+                        <span class="touch-move-btns">
+                          {#if colIndex > 0}
+                            <button
+                              type="button"
+                              class="touch-step-btn"
+                              title="ย้ายไปคอลัมน์ก่อนหน้า"
+                              aria-label="ย้ายไปคอลัมน์ก่อนหน้า"
+                              onclick={(e) => stepMoveCard(e, card, colIndex, -1)}
+                            >
+                              ◀
+                            </button>
+                          {/if}
+                          {#if colIndex < store.activeBoard.columns.length - 1}
+                            <button
+                              type="button"
+                              class="touch-step-btn"
+                              title="ย้ายไปคอลัมน์ถัดไป"
+                              aria-label="ย้ายไปคอลัมน์ถัดไป"
+                              onclick={(e) => stepMoveCard(e, card, colIndex, 1)}
+                            >
+                              ▶
+                            </button>
+                          {/if}
+                        </span>
+                      {/if}
                       {#if store.canEditActiveBoard && card.columnId !== store.doneColumnId && store.doneColumnId}
                         <button
                           type="button"
@@ -368,3 +575,14 @@
     </div>
   {/if}
 </main>
+
+{#if touchDrag}
+  <div
+    class="touch-drag-ghost note-{touchDrag.color}"
+    style="left: {touchDrag.x}px; top: {touchDrag.y}px; width: {touchDrag.width}px;"
+    aria-hidden="true"
+  >
+    <div class="touch-drag-ghost-label">✋ กำลังย้าย Post-it...</div>
+    <div class="touch-drag-ghost-title">{touchDrag.title}</div>
+  </div>
+{/if}
