@@ -10,6 +10,7 @@
   import CardModal from './components/CardModal.svelte';
   import ThemeStudio from './components/ThemeStudio.svelte';
   import BoardModals from './components/BoardModals.svelte';
+  import ClassroomOverlays from './components/ClassroomOverlays.svelte';
   import InstallModal from './components/InstallModal.svelte';
 
   const featuredTemplates = [
@@ -30,6 +31,8 @@
     return (
       store.ui.confirmDialog.open ||
       store.ui.codeOverlayOpen ||
+      store.ui.spotlight.open ||
+      store.ui.summaryModalOpen ||
       store.ui.cardModal.open ||
       store.ui.boardModal.open ||
       store.ui.joinModalOpen ||
@@ -48,8 +51,16 @@
         store.resolveConfirm(false);
         return;
       }
+      if (store.ui.spotlight.open) {
+        store.closeSpotlight();
+        return;
+      }
       if (store.ui.codeOverlayOpen) {
         store.ui.codeOverlayOpen = false;
+        return;
+      }
+      if (store.ui.summaryModalOpen) {
+        store.ui.summaryModalOpen = false;
         return;
       }
       store.ui.cardModal.open = false;
@@ -99,6 +110,12 @@
 
   $effect(() => {
     document.body.classList.toggle('projector-mode', Boolean(store.workspace.projectorMode));
+  });
+
+  $effect(() => {
+    void store.activeClassroom.timer.running;
+    void store.activeClassroom.timer.endsAt;
+    store.syncTimerTicker();
   });
 </script>
 
@@ -250,6 +267,7 @@
 {/if}
 
 <BoardModals />
+<ClassroomOverlays />
 <InstallModal />
 
 <div class="toast-container" aria-live="polite">

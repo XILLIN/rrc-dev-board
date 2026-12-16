@@ -360,8 +360,8 @@
               class="btn btn-primary"
               onclick={() => { store.ui.membersModalOpen = false; store.ui.codeOverlayOpen = true; }}
             >
-              <Icon name="maximize" size={14} />
-              <span>ฉายเต็มจอ</span>
+              <Icon name="qrCode" size={14} />
+              <span>ฉายรหัส &amp; QR</span>
             </button>
           </div>
           <div class="invite-share-actions">
@@ -620,61 +620,7 @@
   </div>
 {/if}
 
-<!-- 7) Full-Screen Classroom Code Projection Overlay (for Lecture Hall Projectors) -->
-{#if store.ui.codeOverlayOpen && store.activeBoard}
-  <div class="code-projection-overlay" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) store.ui.codeOverlayOpen = false; }}>
-    <div class="code-projection-card liquid-glass-strong" role="dialog" aria-modal="true" aria-label="รหัสเข้าห้องเรียนสำหรับฉายหน้าจอ">
-      <div class="code-projection-header">
-        <span class="role-badge-instructor">
-          <Icon name="graduationCap" size={14} />
-          <span>รหัสเข้าร่วมห้องเรียน</span>
-        </span>
-        <button
-          type="button"
-          class="icon-btn"
-          title="ปิด (Esc)"
-          aria-label="ปิดหน้าต่างรหัสเข้าห้อง"
-          onclick={() => (store.ui.codeOverlayOpen = false)}
-        >
-          <Icon name="x" size={17} />
-        </button>
-      </div>
-
-      <div>
-        <h2 class="code-projection-title">{store.activeBoard.title}</h2>
-        {#if store.activeBoard.subtitle}
-          <p class="code-projection-sub">{store.activeBoard.subtitle}</p>
-        {/if}
-      </div>
-
-      <div class="code-projection-code" aria-label="รหัสห้องเรียน {store.activeBoard.inviteCode}">
-        {store.activeBoard.inviteCode || '—'}
-      </div>
-
-      <div class="code-projection-meta tabular-nums">
-        <span>เข้าร่วมแล้ว <strong>{store.activeBoardMembers.length}</strong> คน</span>
-        <span>·</span>
-        <span>เปิด GlassBoard แล้วกด <strong>เข้าร่วมด้วยรหัสห้อง</strong></span>
-      </div>
-
-      <div class="code-projection-actions">
-        <button type="button" class="btn btn-primary" onclick={copyInviteCode}>
-          <Icon name="copy" size={15} />
-          <span>คัดลอกรหัสเข้าห้อง</span>
-        </button>
-        <button type="button" class="btn btn-glass" onclick={copyInviteLink}>
-          <Icon name="link" size={15} />
-          <span>คัดลอกลิงก์เชิญตรง</span>
-        </button>
-        <button type="button" class="btn btn-glass" onclick={() => (store.ui.codeOverlayOpen = false)}>
-          กลับไปที่บอร์ด
-        </button>
-      </div>
-    </div>
-  </div>
-{/if}
-
-<!-- 8) Liquid Glass Confirm Dialog (Replaces native window.confirm) -->
+<!-- 7) Liquid Glass Confirm Dialog (Replaces native window.confirm) -->
 {#if store.ui.confirmDialog.open}
   <div class="modal-backdrop" role="presentation" style="z-index: 180;" onclick={(e) => { if (e.target === e.currentTarget) store.resolveConfirm(false); }}>
     <div class="glass-modal modal-compact liquid-glass-strong" role="alertdialog" aria-modal="true" aria-label={store.ui.confirmDialog.title}>

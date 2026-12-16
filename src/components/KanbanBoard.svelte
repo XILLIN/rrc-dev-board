@@ -2,6 +2,7 @@
   import {
     store,
     NOTE_COLORS,
+    REVIEW_STAMPS,
     formatDateShort,
     isDueSoonOrOverdue,
     isInstructorRole,
@@ -50,6 +51,10 @@
     return store.currentUser ? [store.currentUser.id] : [];
   }
 
+  function getReviewStampMeta(status) {
+    return REVIEW_STAMPS.find((s) => s.id === status) || null;
+  }
+
   function openComposer(colId) {
     if (!store.canEditActiveBoard) return;
     composerColId = colId;
@@ -69,6 +74,8 @@
       title,
       description: '',
       feedback: '',
+      groupTag: store.filters.group !== 'all' ? store.filters.group : '',
+      reviewStatus: '',
       color: composerColor,
       category: '',
       reference: '',
@@ -84,6 +91,7 @@
   }
 
   async function onDeleteColumn(col) {
+    if (!store.canManageColumns) return;
     if (store.activeBoard.columns.length <= 1) {
       store.addToast('ต้องมีอย่างน้อย 1 คอลัมน์บนบอร์ด');
       return;
@@ -99,6 +107,7 @@
 
   async function onDeleteCard(e, card) {
     e.stopPropagation();
+    if (!store.canModifyCard(card)) return;
     const ok = await store.requestConfirm({
       title: `ลบโน้ต "${card.title}"?`,
       message: 'โน้ตใบนี้จะถูกลบออกจากบอร์ดอย่างถาวร',
@@ -258,7 +267,7 @@
   }
 
   function onCardPointerDown(e, card) {
-    if (!store.canEditActiveBoard) return;
+    if (!store.canModifyCard(card)) return;
     if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
     if (e.target.closest('button, input, textarea, select, a')) return;
 
@@ -310,7 +319,7 @@
           <div class="column-header">
             <div class="column-title-wrap">
               <span class="column-status-dot" style="background: {col.accent || 'var(--accent-primary)'}" aria-hidden="true"></span>
-              {#if store.canEditActiveBoard}
+              {#if store.canManageColumns}
                 <h2 class="column-title">
                   <button
                     type="button"
@@ -329,7 +338,7 @@
               </span>
             </div>
 
-            {#if store.canEditActiveBoard}
+            {#if store.canManageColumns}
               <div class="column-actions">
                 {#if colIndex > 0}
                   <button type="button" class="col-icon-btn" title="ย้ายซ้าย" aria-label="ย้ายคอลัมน์ซ้าย" onclick={() => store.moveColumn(col.id, -1)}>
@@ -382,6 +391,8 @@
                 {@const dueState = card.columnId !== store.doneColumnId ? isDueSoonOrOverdue(card.dueDate) : null}
                 {@const votes = Array.isArray(card.votes) ? card.votes : []}
                 {@const hasVoted = store.currentUser ? votes.includes(store.currentUser.id) : false}
+                {@const canModify = store.canModifyCard(card)}
+                {@const stamp = getReviewStampMeta(card.reviewStatus)}
 
                 {#if dragOverColId === col.id && dragBeforeCardId === card.id}
                   <div class="drop-indicator"></div>
@@ -391,16 +402,17 @@
                 <article
                   class="postit-card note-{card.color || 'yellow'}"
                   class:pinned={card.pinned}
+                  class:featured-card={card.reviewStatus === 'featured'}
                   class:dragging={draggedCardId === card.id}
-                  class:readonly={!store.canEditActiveBoard}
+                  class:readonly={!canModify}
                   role="button"
                   tabindex="0"
-                  draggable={store.canEditActiveBoard}
+                  draggable={canModify}
                   data-card-id={card.id}
                   style="--rot: {rot.toFixed(2)}deg;"
                   onpointerdown={(e) => onCardPointerDown(e, card)}
                   ondragstart={(e) => {
-                    if (!store.canEditActiveBoard) return;
+                    if (!canModify) return;
                     draggedCardId = card.id;
                     e.dataTransfer.effectAllowed = 'move';
                     e.dataTransfer.setData('text/plain', card.id);
@@ -420,6 +432,12 @@
                 >
                   <div class="card-top-row">
                     <div class="card-badges">
+                      {#if stamp}
+                        <span class="review-stamp stamp-{stamp.tone}">
+                          <Icon name={stamp.icon} size={11} />
+                          <span>{stamp.shortLabel}</span>
+                        </span>
+                      {/if}
                       {#if card.pinned}
                         <span class="pin-indicator">
                           <Icon name="pin" size={10} strokeWidth={2.2} />
@@ -440,10 +458,13 @@
                             {:else}
                               <span class="assignee-dot" aria-hidden="true"></span>
                             {/if}
-                            <span>{member.displayName}</span>
+                            <span>{store.formatMemberDisplayName(member)}</span>
                           </span>
                         {/if}
                       {/each}
+                      {#if card.groupTag}
+                        <span class="group-badge">{card.groupTag}</span>
+                      {/if}
                       {#if card.category}
                         <span class="cat-badge">{card.category}</span>
                       {/if}
@@ -463,8 +484,17 @@
                       {/if}
                     </div>
 
-                    {#if store.canEditActiveBoard}
-                      <div class="card-hover-tools">
+                    <div class="card-hover-tools">
+                      <button
+                        type="button"
+                        class="mini-btn"
+                        title="ขยายขึ้นกลางจอ (Spotlight)"
+                        aria-label="ขยายโน้ตขึ้นกลางจอ"
+                        onclick={(e) => { e.stopPropagation(); store.openSpotlight(card.id, col.id); }}
+                      >
+                        <Icon name="spotlight" size={12} />
+                      </button>
+                      {#if canModify}
                         <button
                           type="button"
                           class="mini-btn"
@@ -493,8 +523,8 @@
                         >
                           <Icon name="trash" size={12} />
                         </button>
-                      </div>
-                    {/if}
+                      {/if}
+                    </div>
                   </div>
 
                   <h3 class="card-title">{card.title}</h3>
@@ -549,7 +579,7 @@
                     </div>
 
                     <div class="card-footer-right">
-                      {#if store.canEditActiveBoard && store.activeBoard.columns.length > 1}
+                      {#if canModify && store.activeBoard.columns.length > 1}
                         <span class="touch-move-btns">
                           {#if colIndex > 0}
                             <button
@@ -575,7 +605,7 @@
                           {/if}
                         </span>
                       {/if}
-                      {#if store.canEditActiveBoard && card.columnId !== store.doneColumnId && store.doneColumnId}
+                      {#if canModify && card.columnId !== store.doneColumnId && store.doneColumnId}
                         <button
                           type="button"
                           class="quick-done-btn"
@@ -642,7 +672,7 @@
         </section>
       {/each}
 
-      {#if store.canEditActiveBoard}
+      {#if store.canManageColumns}
         <button
           type="button"
           class="add-column-card liquid-glass"

@@ -138,8 +138,16 @@
         class="sidebar-nav-btn"
         onclick={() => { store.mobileSidebarOpen = false; store.ui.codeOverlayOpen = true; }}
       >
-        <Icon name="maximize" size={16} />
-        <span>ฉายรหัสเข้าห้องเต็มจอ</span>
+        <Icon name="qrCode" size={16} />
+        <span>ฉายรหัส &amp; QR เข้าห้อง</span>
+      </button>
+      <button
+        type="button"
+        class="sidebar-nav-btn"
+        onclick={() => { store.mobileSidebarOpen = false; store.ui.summaryModalOpen = true; }}
+      >
+        <Icon name="barChart" size={16} />
+        <span>สรุปการมีส่วนร่วม &amp; Export</span>
       </button>
       <button
         type="button"

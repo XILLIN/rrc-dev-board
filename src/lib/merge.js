@@ -69,6 +69,9 @@ function mergeSingleCard(baseCard, localCard, remoteCard) {
     'title',
     'description',
     'feedback',
+    'groupTag',
+    'reviewStatus',
+    'createdById',
     'color',
     'category',
     'reference',
@@ -241,6 +244,63 @@ function mergeCards(baseCards = [], localCards = [], remoteCards = [], validColI
   return merged;
 }
 
+function mergeClassroom(baseCls = {}, localCls = {}, remoteCls = {}) {
+  const b = baseCls || {};
+  const l = localCls || {};
+  const r = remoteCls || {};
+  const merged = deepCopy(r);
+
+  for (const key of ['studentSafeMode', 'anonymousMode', 'timer']) {
+    const localChanged = stableStringify(b[key]) !== stableStringify(l[key]);
+    const remoteChanged = stableStringify(b[key]) !== stableStringify(r[key]);
+    if (localChanged && !remoteChanged) {
+      merged[key] = deepCopy(l[key]);
+    } else if (localChanged && remoteChanged) {
+      merged[key] = deepCopy(l[key]);
+    }
+  }
+
+  // Merge pulse metadata + per-user responses without losing concurrent student votes!
+  const bPulse = b.pulse || {};
+  const lPulse = l.pulse || {};
+  const rPulse = r.pulse || {};
+  const mergedPulse = deepCopy(rPulse);
+
+  for (const pk of ['active', 'question', 'resetToken']) {
+    const lc = stableStringify(bPulse[pk]) !== stableStringify(lPulse[pk]);
+    const rc = stableStringify(bPulse[pk]) !== stableStringify(rPulse[pk]);
+    if (lc && !rc) mergedPulse[pk] = deepCopy(lPulse[pk]);
+    else if (lc && rc) mergedPulse[pk] = deepCopy(lPulse[pk]);
+  }
+
+  // If resetToken changed on either side, start responses fresh from the resetting side
+  if (mergedPulse.resetToken !== bPulse.resetToken) {
+    if (lPulse.resetToken === mergedPulse.resetToken && rPulse.resetToken !== mergedPulse.resetToken) {
+      mergedPulse.responses = deepCopy(lPulse.responses || {});
+    } else if (rPulse.resetToken === mergedPulse.resetToken && lPulse.resetToken !== mergedPulse.resetToken) {
+      mergedPulse.responses = deepCopy(rPulse.responses || {});
+    } else {
+      mergedPulse.responses = { ...(rPulse.responses || {}), ...(lPulse.responses || {}) };
+    }
+  } else {
+    const bResp = bPulse.responses || {};
+    const lResp = lPulse.responses || {};
+    const rResp = rPulse.responses || {};
+    const combined = { ...rResp };
+    const allKeys = new Set([...Object.keys(bResp), ...Object.keys(lResp)]);
+    for (const uid of allKeys) {
+      if (lResp[uid] !== bResp[uid]) {
+        if (lResp[uid] === undefined) delete combined[uid];
+        else combined[uid] = lResp[uid];
+      }
+    }
+    mergedPulse.responses = combined;
+  }
+
+  merged.pulse = mergedPulse;
+  return merged;
+}
+
 export function extractBoardSnapshot(board) {
   return deepCopy({
     title: board?.title || '',
@@ -249,7 +309,8 @@ export function extractBoardSnapshot(board) {
     themeId: board?.themeId || 'liquid-aurora',
     useMemberTabs: board?.useMemberTabs !== false,
     columns: Array.isArray(board?.columns) ? board.columns : [],
-    cards: Array.isArray(board?.cards) ? board.cards : []
+    cards: Array.isArray(board?.cards) ? board.cards : [],
+    classroom: board?.classroom || {}
   });
 }
 
@@ -270,11 +331,13 @@ export function mergeBoardConflict(baseSnapshot, localBoard, remoteBoard) {
   const validColIds = new Set(columns.map((c) => c.id));
   const fallbackColId = columns[0]?.id || '';
   const cards = mergeCards(base.cards, local.cards, remote.cards, validColIds, fallbackColId);
+  const classroom = mergeClassroom(base.classroom, local.classroom, remote.classroom);
 
   const merged = {
     ...mergedMeta,
     columns,
-    cards
+    cards,
+    classroom
   };
 
   const differsFromRemote = stableStringify(merged) !== stableStringify(remote);

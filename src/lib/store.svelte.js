@@ -22,6 +22,73 @@ export const NOTE_COLORS = [
   { id: 'peach', label: 'พีช' }
 ];
 
+export const REVIEW_STAMPS = [
+  { id: 'approved', label: 'ผ่าน', shortLabel: 'ผ่าน', tone: 'approved', icon: 'checkCircle' },
+  { id: 'needs_revision', label: 'ขอแก้ไขเพิ่ม', shortLabel: 'ขอแก้ไข', tone: 'revision', icon: 'alertTriangle' },
+  { id: 'featured', label: 'ตัวอย่างดีเด่น', shortLabel: 'ดีเด่น', tone: 'featured', icon: 'award' }
+];
+
+export const PULSE_OPTIONS = [
+  { id: 'got_it', label: 'เข้าใจแล้ว', tone: 'green' },
+  { id: 'mostly', label: 'พอเข้าใจ', tone: 'amber' },
+  { id: 'confused', label: 'ยังงง / ขอทบทวน', tone: 'red' }
+];
+
+export function normalizeClassroom(raw = {}) {
+  const r = raw || {};
+  const t = r.timer || {};
+  const p = r.pulse || {};
+  return {
+    studentSafeMode: Boolean(r.studentSafeMode),
+    anonymousMode: Boolean(r.anonymousMode),
+    timer: {
+      running: Boolean(t.running),
+      endsAt: t.endsAt ? Number(t.endsAt) : null,
+      durationSec: Number(t.durationSec || 300),
+      remainingSec: Number(t.remainingSec ?? t.durationSec ?? 300),
+      label: t.label || 'กิจกรรมในห้องเรียน',
+      autoLock: Boolean(t.autoLock)
+    },
+    pulse: {
+      active: Boolean(p.active),
+      question: p.question || 'เข้าใจเนื้อหาตอนนี้แค่ไหน?',
+      resetToken: p.resetToken || 'init',
+      responses: p.responses && typeof p.responses === 'object' ? { ...p.responses } : {}
+    }
+  };
+}
+
+export function formatTimerClock(totalSeconds) {
+  const s = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function playGentleChime() {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = [523.25, 659.25, 783.99];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const start = ctx.currentTime + i * 0.14;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.08, start + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.45);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.48);
+    });
+  } catch {}
+}
+
 export function deepClone(obj) {
   return JSON.parse(JSON.stringify(obj));
 }
@@ -111,6 +178,7 @@ function cloudRowToBoard(row) {
     version: Number(row.version || 1),
     columns: Array.isArray(d.columns) ? d.columns : [],
     cards: Array.isArray(d.cards) ? d.cards : [],
+    classroom: normalizeClassroom(d.classroom),
     members: [],
     activities: []
   };
@@ -132,14 +200,18 @@ function createAppStore() {
     activeMemberTab: 'all',
     compactMode: Boolean(savedPrefs.compactMode),
     projectorMode: false,
+    revealAnonymousForSelf: false,
     sidebarCollapsed: Boolean(savedPrefs.sidebarCollapsed),
     customThemes: [],
     boards: []
   });
 
-  let filters = $state({ query: '', category: 'all', color: 'all' });
+  let filters = $state({ query: '', category: 'all', color: 'all', group: 'all', review: 'all' });
   let mobileSidebarOpen = $state(false);
   let toasts = $state([]);
+  let timerNow = $state(Date.now());
+  let timerInterval = null;
+  let handledTimerEndKey = '';
 
   let cloud = $state({
     configured: false,
@@ -153,10 +225,12 @@ function createAppStore() {
 
   let ui = $state({
     cardModal: { open: false, cardId: null, mode: 'read', defaultColId: null },
+    spotlight: { open: false, cardId: null, scopeColId: null },
     boardModal: { open: false, editBoardId: null },
     joinModalOpen: false,
     membersModalOpen: false,
     codeOverlayOpen: false,
+    summaryModalOpen: false,
     themeStudioOpen: false,
     columnModal: { open: false, colId: null },
     activityModalOpen: false,
@@ -241,6 +315,82 @@ function createAppStore() {
     currentUserBoardRole === 'owner' || isInstructorRole(currentUser?.roleTag)
   );
 
+  const activeClassroom = $derived.by(() => normalizeClassroom(activeBoard?.classroom));
+
+  const canManageColumns = $derived(
+    canEditActiveBoard && (!activeClassroom.studentSafeMode || isCurrentUserInstructor)
+  );
+
+  const isAnonymizedView = $derived(
+    activeClassroom.anonymousMode &&
+      (!isCurrentUserInstructor || !workspace.revealAnonymousForSelf || workspace.projectorMode)
+  );
+
+  const studentAliasMap = $derived.by(() => {
+    const map = new Map();
+    let idx = 1;
+    for (const m of activeBoardMembers) {
+      const isInst = m.role === 'owner' || isInstructorRole(m.roleTag);
+      if (!isInst) {
+        map.set(m.userId, `ผู้เข้าร่วม #${idx}`);
+        idx += 1;
+      }
+    }
+    return map;
+  });
+
+  function formatMemberDisplayName(member) {
+    if (!member) return '';
+    const isInst = member.role === 'owner' || isInstructorRole(member.roleTag);
+    if (isInst || !isAnonymizedView) return member.displayName;
+    if (member.userId === currentUser?.id) return `${studentAliasMap.get(member.userId) || 'ผู้เข้าร่วม'} (คุณ)`;
+    return studentAliasMap.get(member.userId) || 'ผู้เข้าร่วม';
+  }
+
+  function canModifyCard(card) {
+    if (!activeBoard || !canEditActiveBoard || !card) return false;
+    if (isCurrentUserInstructor) return true;
+    if (!activeClassroom.studentSafeMode) return true;
+    const myId = currentUser?.id;
+    if (!myId) return false;
+    if (card.createdById && card.createdById === myId) return true;
+    if (Array.isArray(card.assignees) && card.assignees.includes(myId)) return true;
+    if (!card.createdById && card.createdBy && card.createdBy === currentUser?.displayName) return true;
+    return false;
+  }
+
+  const timerSecondsLeft = $derived.by(() => {
+    const t = activeClassroom.timer;
+    if (t.running && t.endsAt) {
+      return Math.max(0, Math.ceil((t.endsAt - timerNow) / 1000));
+    }
+    return Math.max(0, Math.floor(Number(t.remainingSec || 0)));
+  });
+
+  const pulseStats = $derived.by(() => {
+    const p = activeClassroom.pulse;
+    const entries = Object.entries(p.responses || {});
+    let got_it = 0;
+    let mostly = 0;
+    let confused = 0;
+    for (const [, val] of entries) {
+      if (val === 'got_it') got_it += 1;
+      else if (val === 'mostly') mostly += 1;
+      else if (val === 'confused') confused += 1;
+    }
+    const total = got_it + mostly + confused;
+    return {
+      total,
+      got_it,
+      mostly,
+      confused,
+      pctGotIt: total ? Math.round((got_it / total) * 100) : 0,
+      pctMostly: total ? Math.round((mostly / total) * 100) : 0,
+      pctConfused: total ? Math.round((confused / total) * 100) : 0,
+      myChoice: currentUser ? p.responses?.[currentUser.id] || '' : ''
+    };
+  });
+
   const nonOwnerMembers = $derived(activeBoardMembers.filter((m) => m.role !== 'owner'));
   const allNonOwnersLocked = $derived(
     nonOwnerMembers.length > 0 && nonOwnerMembers.every((m) => m.role === 'viewer')
@@ -294,6 +444,60 @@ function createAppStore() {
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   });
 
+  const boardGroups = $derived.by(() => {
+    const set = new Set();
+    (activeBoard?.cards || []).forEach((c) => {
+      if (c.groupTag && c.groupTag.trim()) set.add(c.groupTag.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'th'));
+  });
+
+  const participationReport = $derived.by(() => {
+    if (!activeBoard) {
+      return { totalCards: 0, totalVotes: 0, reviewedCards: 0, activeMembers: 0, rows: [], topCards: [] };
+    }
+    const cards = activeBoard.cards || [];
+    const totalVotes = cards.reduce((acc, c) => acc + (Array.isArray(c.votes) ? c.votes.length : 0), 0);
+    const reviewedCards = cards.filter((c) => Boolean(c.reviewStatus || c.feedback)).length;
+
+    const rows = activeBoardMembers.map((m) => {
+      const ownedCards = cards.filter(
+        (c) =>
+          c.createdById === m.userId ||
+          (Array.isArray(c.assignees) && c.assignees.includes(m.userId)) ||
+          (!c.createdById && c.createdBy === m.displayName)
+      );
+      const votesReceived = ownedCards.reduce((acc, c) => acc + (Array.isArray(c.votes) ? c.votes.length : 0), 0);
+      const approvedCount = ownedCards.filter((c) => c.reviewStatus === 'approved' || c.reviewStatus === 'featured').length;
+      const featuredCount = ownedCards.filter((c) => c.reviewStatus === 'featured').length;
+      const groups = Array.from(new Set(ownedCards.map((c) => (c.groupTag || '').trim()).filter(Boolean)));
+      return {
+        member: m,
+        isInstructor: m.role === 'owner' || isInstructorRole(m.roleTag),
+        cardsCount: ownedCards.length,
+        votesReceived,
+        approvedCount,
+        featuredCount,
+        groups,
+        participated: ownedCards.length > 0
+      };
+    });
+
+    const activeMembers = rows.filter((r) => r.participated).length;
+    const topCards = [...cards]
+      .sort((a, b) => (b.votes?.length || 0) - (a.votes?.length || 0))
+      .slice(0, 5);
+
+    return {
+      totalCards: cards.length,
+      totalVotes,
+      reviewedCards,
+      activeMembers,
+      rows,
+      topCards
+    };
+  });
+
   const doneColumnId = $derived.by(() => {
     if (!activeBoard || !activeBoard.columns.length) return null;
     const explicit = activeBoard.columns.find((c) => c.id === 'col-done' || /เสร็จ|done|ปล่อย|ส่งมอบ|ผ่าน|สรุป|ตอบแล้ว/i.test(c.title));
@@ -308,20 +512,35 @@ function createAppStore() {
   });
 
   const hasActiveFilters = $derived(
-    filters.query.trim() !== '' || filters.category !== 'all' || filters.color !== 'all'
+    filters.query.trim() !== '' ||
+      filters.category !== 'all' ||
+      filters.color !== 'all' ||
+      filters.group !== 'all' ||
+      filters.review !== 'all'
   );
 
   function cardMatchesFilters(card) {
     if (!cardMatchesMemberTab(card, workspace.activeMemberTab)) return false;
     if (filters.category !== 'all' && (card.category || '').trim() !== filters.category) return false;
+    if (filters.group !== 'all' && (card.groupTag || '').trim() !== filters.group) return false;
+    if (filters.review !== 'all') {
+      if (filters.review === 'unreviewed' && card.reviewStatus) return false;
+      if (filters.review === 'reviewed' && !card.reviewStatus) return false;
+      if (['approved', 'needs_revision', 'featured'].includes(filters.review) && card.reviewStatus !== filters.review) {
+        return false;
+      }
+    }
     if (filters.color !== 'all' && card.color !== filters.color) return false;
     if (filters.query.trim()) {
       const q = filters.query.trim().toLowerCase();
       const assigneeNames = getCardAssignees(card)
-        .map((id) => resolveMember(id)?.displayName || '')
+        .map((id) => {
+          const m = resolveMember(id);
+          return m ? formatMemberDisplayName(m) : '';
+        })
         .join(' ');
       const hay = [
-        card.title, card.description, card.feedback, card.category, card.reference, assigneeNames,
+        card.title, card.description, card.feedback, card.category, card.groupTag, card.reference, assigneeNames,
         ...(card.checklist || []).map((i) => i.text)
       ].join(' ').toLowerCase();
       if (!hay.includes(q)) return false;
@@ -334,9 +553,9 @@ function createAppStore() {
   // =========================================================================
   function loadLocalDataForUser(user) {
     const allLocalBoards = readJson(LOCAL_BOARDS_KEY, []);
-    const userBoards = allLocalBoards.filter(
-      (b) => b.ownerId === user.id || (Array.isArray(b.members) && b.members.some((m) => m.userId === user.id))
-    );
+    const userBoards = allLocalBoards
+      .filter((b) => b.ownerId === user.id || (Array.isArray(b.members) && b.members.some((m) => m.userId === user.id)))
+      .map((b) => ({ ...b, classroom: normalizeClassroom(b.classroom) }));
     workspace.boards = userBoards;
     if (userBoards.length > 0) {
       if (!userBoards.some((b) => b.id === workspace.activeBoardId)) {
@@ -483,7 +702,7 @@ function createAppStore() {
         p_icon: board.icon || '📌',
         p_theme_id: board.themeId || 'liquid-aurora',
         p_use_role_tabs: Boolean(board.useMemberTabs),
-        p_data: { columns: board.columns, cards: board.cards },
+        p_data: { columns: board.columns, cards: board.cards, classroom: normalizeClassroom(board.classroom) },
         p_expected_version: board.version || 1,
         p_actor: actor,
         p_action: actionLabel || 'อัปเดตบอร์ด'
@@ -516,6 +735,7 @@ function createAppStore() {
         board.useMemberTabs = merged.useMemberTabs;
         board.columns = merged.columns;
         board.cards = merged.cards;
+        board.classroom = normalizeClassroom(merged.classroom);
         syncedSnapshots.set(board.id, extractBoardSnapshot(fresh));
         syncBodyTheme();
         mergedWith = data.updated_by || 'เพื่อนร่วมทีม';
@@ -619,6 +839,7 @@ function createAppStore() {
           if (freshRow.data) {
             board.columns = freshRow.data.columns || board.columns;
             board.cards = freshRow.data.cards || board.cards;
+            board.classroom = normalizeClassroom(freshRow.data.classroom);
           }
           syncedSnapshots.set(board.id, extractBoardSnapshot(board));
           syncBodyTheme();
@@ -1011,6 +1232,9 @@ function createAppStore() {
     filters.query = '';
     filters.category = 'all';
     filters.color = 'all';
+    filters.group = 'all';
+    filters.review = 'all';
+    ui.spotlight = { open: false, cardId: null, scopeColId: null };
     mobileSidebarOpen = false;
     savePrefs();
     if (currentUser?.isCloud) await startActiveBoardSync();
@@ -1032,6 +1256,7 @@ function createAppStore() {
       version: 1,
       columns: deepClone(tpl.columns),
       cards: [],
+      classroom: normalizeClassroom({}),
       members: [{
         userId: currentUser.id,
         displayName: currentUser.displayName,
@@ -1057,7 +1282,7 @@ function createAppStore() {
           p_invite_code: newBoard.inviteCode,
           p_theme_id: newBoard.themeId,
           p_use_role_tabs: newBoard.useMemberTabs,
-          p_data: { columns: newBoard.columns, cards: newBoard.cards },
+          p_data: { columns: newBoard.columns, cards: newBoard.cards, classroom: newBoard.classroom },
           p_display_name: currentUser.displayName,
           p_avatar_emoji: currentUser.avatarEmoji,
           p_role_tag: currentUser.roleTag,
@@ -1261,10 +1486,311 @@ function createAppStore() {
     persistActiveBoard(`${exists ? 'ยกเลิกถูกใจ' : 'ถูกใจ'} "${card.title}"`);
   }
 
+  function ensureBoardClassroom() {
+    if (!activeBoard) return null;
+    if (!activeBoard.classroom) {
+      activeBoard.classroom = normalizeClassroom({});
+    } else {
+      activeBoard.classroom = normalizeClassroom(activeBoard.classroom);
+    }
+    return activeBoard.classroom;
+  }
+
+  function toggleStudentSafeMode() {
+    if (!activeBoard || !isCurrentUserInstructor) return;
+    const cls = ensureBoardClassroom();
+    cls.studentSafeMode = !cls.studentSafeMode;
+    persistActiveBoard(cls.studentSafeMode ? 'เปิดโหมดปลอดภัยนักศึกษา (แก้เฉพาะโน้ตตัวเอง)' : 'ปิดโหมดปลอดภัยนักศึกษา');
+    addToast(
+      cls.studentSafeMode
+        ? 'เปิดโหมดปลอดภัยแล้ว — นักศึกษาแก้ไข/ลบได้เฉพาะโน้ตของตัวเอง'
+        : 'ปิดโหมดปลอดภัยแล้ว — ทุกคนแก้ไขร่วมกันได้อิสระ'
+    );
+  }
+
+  function toggleAnonymousMode() {
+    if (!activeBoard || !isCurrentUserInstructor) return;
+    const cls = ensureBoardClassroom();
+    cls.anonymousMode = !cls.anonymousMode;
+    persistActiveBoard(cls.anonymousMode ? 'เปิดโหมดไม่ระบุชื่อหน้ากระดาน' : 'ปิดโหมดไม่ระบุชื่อหน้ากระดาน');
+    addToast(
+      cls.anonymousMode
+        ? 'เปิดโหมดไม่ระบุชื่อแล้ว — ซ่อนชื่อนักศึกษาบนหน้ากระดาน'
+        : 'ปิดโหมดไม่ระบุชื่อแล้ว — แสดงชื่อสมาชิกตามปกติ'
+    );
+  }
+
+  function tickTimerClock() {
+    timerNow = Date.now();
+    if (!activeBoard) return;
+    const t = activeBoard.classroom?.timer;
+    if (!t?.running || !t.endsAt) return;
+    const left = Math.ceil((t.endsAt - timerNow) / 1000);
+    if (left <= 0) {
+      const endKey = `${activeBoard.id}:${t.endsAt}`;
+      if (handledTimerEndKey === endKey) return;
+      handledTimerEndKey = endKey;
+      playGentleChime();
+      addToast(`หมดเวลา "${t.label || 'กิจกรรมในห้องเรียน'}" แล้ว`);
+      if (isCurrentUserInstructor) {
+        t.running = false;
+        t.remainingSec = 0;
+        t.endsAt = null;
+        persistActiveBoard(`หมดเวลา "${t.label || 'กิจกรรมในห้องเรียน'}"`);
+        if (t.autoLock && currentUserBoardRole === 'owner') {
+          setAllNonOwnerRole('viewer');
+        }
+      }
+    }
+  }
+
+  function syncTimerTicker() {
+    const running = Boolean(activeClassroom.timer.running && activeClassroom.timer.endsAt);
+    if (running && !timerInterval) {
+      timerNow = Date.now();
+      timerInterval = setInterval(tickTimerClock, 500);
+    } else if (!running && timerInterval) {
+      clearInterval(timerInterval);
+      timerInterval = null;
+    }
+  }
+
+  function startClassroomTimer({ durationSec = 300, label = 'กิจกรรมในห้องเรียน', autoLock = false } = {}) {
+    if (!activeBoard || !isCurrentUserInstructor) return;
+    const cls = ensureBoardClassroom();
+    const dur = Math.max(10, Math.min(7200, Math.floor(Number(durationSec) || 300)));
+    const now = Date.now();
+    cls.timer = {
+      running: true,
+      endsAt: now + dur * 1000,
+      durationSec: dur,
+      remainingSec: dur,
+      label: String(label || 'กิจกรรมในห้องเรียน').trim(),
+      autoLock: Boolean(autoLock)
+    };
+    timerNow = now;
+    handledTimerEndKey = '';
+    syncTimerTicker();
+    persistActiveBoard(`เริ่มจับเวลา ${formatTimerClock(dur)} (${cls.timer.label})`);
+    addToast(`เริ่มจับเวลา ${formatTimerClock(dur)} แล้ว`);
+  }
+
+  function pauseClassroomTimer() {
+    if (!activeBoard || !isCurrentUserInstructor) return;
+    const cls = ensureBoardClassroom();
+    if (!cls.timer.running) return;
+    const left = cls.timer.endsAt ? Math.max(0, Math.ceil((cls.timer.endsAt - Date.now()) / 1000)) : cls.timer.remainingSec;
+    cls.timer.running = false;
+    cls.timer.endsAt = null;
+    cls.timer.remainingSec = left;
+    syncTimerTicker();
+    persistActiveBoard(`หยุดเวลาชั่วคราว (${formatTimerClock(left)})`);
+  }
+
+  function resumeClassroomTimer() {
+    if (!activeBoard || !isCurrentUserInstructor) return;
+    const cls = ensureBoardClassroom();
+    const left = Math.max(0, Math.floor(Number(cls.timer.remainingSec || 0)));
+    if (left <= 0) return;
+    const now = Date.now();
+    cls.timer.running = true;
+    cls.timer.endsAt = now + left * 1000;
+    timerNow = now;
+    handledTimerEndKey = '';
+    syncTimerTicker();
+    persistActiveBoard(`จับเวลาต่อ (${formatTimerClock(left)})`);
+  }
+
+  function resetClassroomTimer() {
+    if (!activeBoard || !isCurrentUserInstructor) return;
+    const cls = ensureBoardClassroom();
+    cls.timer.running = false;
+    cls.timer.endsAt = null;
+    cls.timer.remainingSec = cls.timer.durationSec || 300;
+    syncTimerTicker();
+    persistActiveBoard('รีเซ็ตตัวจับเวลากิจกรรม');
+  }
+
+  function clearClassroomTimer() {
+    if (!activeBoard || !isCurrentUserInstructor) return;
+    const cls = ensureBoardClassroom();
+    cls.timer = {
+      running: false,
+      endsAt: null,
+      durationSec: 300,
+      remainingSec: 0,
+      label: 'กิจกรรมในห้องเรียน',
+      autoLock: false
+    };
+    syncTimerTicker();
+    persistActiveBoard('ปิดตัวจับเวลากิจกรรม');
+  }
+
+  function startPulseCheck(question = 'เข้าใจเนื้อหาตอนนี้แค่ไหน?') {
+    if (!activeBoard || !isCurrentUserInstructor) return;
+    const cls = ensureBoardClassroom();
+    cls.pulse = {
+      active: true,
+      question: String(question || 'เข้าใจเนื้อหาตอนนี้แค่ไหน?').trim(),
+      resetToken: uid('pulse'),
+      responses: {}
+    };
+    persistActiveBoard('เปิดเช็กความเข้าใจด่วน (Pulse Check)');
+    addToast('เปิดแถบเช็กความเข้าใจให้นักศึกษาแล้ว');
+  }
+
+  function resetPulseCheck() {
+    if (!activeBoard || !isCurrentUserInstructor) return;
+    const cls = ensureBoardClassroom();
+    cls.pulse = {
+      ...cls.pulse,
+      active: true,
+      resetToken: uid('pulse'),
+      responses: {}
+    };
+    persistActiveBoard('รีเซ็ตผลเช็กความเข้าใจรอบใหม่');
+    addToast('รีเซ็ตผลเช็กความเข้าใจรอบใหม่แล้ว');
+  }
+
+  function stopPulseCheck() {
+    if (!activeBoard || !isCurrentUserInstructor) return;
+    const cls = ensureBoardClassroom();
+    cls.pulse.active = false;
+    persistActiveBoard('ปิดแถบเช็กความเข้าใจ');
+    addToast('ปิดแถบเช็กความเข้าใจแล้ว');
+  }
+
+  function submitPulseResponse(choice) {
+    if (!activeBoard || !currentUser || !canEditActiveBoard) return;
+    if (!['got_it', 'mostly', 'confused'].includes(choice)) return;
+    const cls = ensureBoardClassroom();
+    if (!cls.pulse.active) return;
+    if (!cls.pulse.responses) cls.pulse.responses = {};
+    if (cls.pulse.responses[currentUser.id] === choice) {
+      delete cls.pulse.responses[currentUser.id];
+    } else {
+      cls.pulse.responses[currentUser.id] = choice;
+    }
+    cls.pulse = { ...cls.pulse, responses: { ...cls.pulse.responses } };
+    persistActiveBoard('ตอบเช็กความเข้าใจ');
+  }
+
+  function setCardReviewStatus(cardId, status) {
+    if (!activeBoard || !isCurrentUserInstructor) return;
+    const card = activeBoard.cards.find((c) => c.id === cardId);
+    if (!card) return;
+    const next = card.reviewStatus === status ? '' : status;
+    card.reviewStatus = next;
+    card.updatedAt = todayIso();
+    const label = REVIEW_STAMPS.find((s) => s.id === next)?.label || 'ล้างสถานะตรวจ';
+    persistActiveBoard(`ประทับสถานะ "${label}" บน "${card.title}"`);
+  }
+
+  function openSpotlight(cardId, scopeColId = null) {
+    ui.spotlight = { open: true, cardId, scopeColId };
+  }
+
+  function closeSpotlight() {
+    ui.spotlight = { open: false, cardId: null, scopeColId: null };
+  }
+
+  function exportParticipationCsv() {
+    if (!activeBoard) return;
+    const report = participationReport;
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const header = ['ชื่อ', 'บทบาท', 'สิทธิ์ในห้อง', 'กลุ่ม', 'จำนวนโน้ต', 'โหวตที่ได้รับ', 'ตรวจผ่าน/ดีเด่น', 'สถานะการมีส่วนร่วม'];
+    const lines = [
+      header.map(esc).join(','),
+      ...report.rows.map((r) =>
+        [
+          r.member.displayName,
+          r.member.roleTag || 'นักศึกษา',
+          r.member.role === 'owner' ? 'ผู้สร้าง' : r.member.role === 'viewer' ? 'ดูอย่างเดียว' : 'แก้ไขได้',
+          r.groups.join(' / ') || '—',
+          r.cardsCount,
+          r.votesReceived,
+          r.approvedCount,
+          r.participated ? 'มีส่วนร่วมแล้ว' : 'ยังไม่ส่งโน้ต'
+        ]
+          .map(esc)
+          .join(',')
+      )
+    ];
+    const bom = '\uFEFF';
+    const blob = new Blob([bom + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${activeBoard.title.replace(/[^\w\u0E00-\u0E7F-]+/g, '_')}-participation-${todayIso()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    addToast('ดาวน์โหลดรายงานการมีส่วนร่วม (CSV) แล้ว');
+  }
+
+  function buildBoardMarkdownSummary() {
+    if (!activeBoard) return '';
+    const lines = [];
+    lines.push(`# สรุปห้องเรียน: ${activeBoard.title}`);
+    if (activeBoard.subtitle) lines.push(`> ${activeBoard.subtitle}`);
+    lines.push('');
+    lines.push(`- วันที่สรุป: ${todayIso()}`);
+    lines.push(`- สมาชิกทั้งหมด: ${activeBoardMembers.length} คน (มีส่วนร่วม ${participationReport.activeMembers} คน)`);
+    lines.push(`- โน้ตทั้งหมด: ${participationReport.totalCards} ใบ · โหวตเห็นด้วยสะสม: ${participationReport.totalVotes}`);
+    lines.push('');
+
+    for (const col of activeBoard.columns) {
+      const colCards = activeBoard.cards.filter((c) => c.columnId === col.id);
+      lines.push(`## ${col.title} (${colCards.length})`);
+      if (colCards.length === 0) {
+        lines.push('- _ไม่มีรายการ_');
+      } else {
+        for (const c of colCards) {
+          const stamp = REVIEW_STAMPS.find((s) => s.id === c.reviewStatus)?.label;
+          const votes = Array.isArray(c.votes) ? c.votes.length : 0;
+          const metaParts = [];
+          if (c.groupTag) metaParts.push(c.groupTag);
+          if (c.category) metaParts.push(c.category);
+          if (stamp) metaParts.push(`สถานะ: ${stamp}`);
+          if (votes > 0) metaParts.push(`เห็นด้วย ${votes}`);
+          const metaStr = metaParts.length ? ` _(${metaParts.join(' · ')})_` : '';
+          lines.push(`- **${c.title}**${metaStr}`);
+          if (c.description) lines.push(`  - ${c.description.replace(/\n+/g, ' ')}`);
+          if (c.feedback) lines.push(`  - **ข้อเสนอแนะจากอาจารย์:** ${c.feedback.replace(/\n+/g, ' ')}`);
+        }
+      }
+      lines.push('');
+    }
+    return lines.join('\n');
+  }
+
+  function exportBoardMarkdown() {
+    if (!activeBoard) return;
+    const md = buildBoardMarkdownSummary();
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${activeBoard.title.replace(/[^\w\u0E00-\u0E7F-]+/g, '_')}-summary-${todayIso()}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+    addToast('ดาวน์โหลดสรุปบทเรียน (Markdown) แล้ว');
+  }
+
+  async function copyBoardMarkdown() {
+    const md = buildBoardMarkdownSummary();
+    if (!md) return;
+    try { await navigator.clipboard.writeText(md); } catch {}
+    addToast('คัดลอกสรุปบทเรียน (Markdown) แล้ว');
+  }
+
   function moveCard(cardId, targetColId, beforeCardId = null) {
     if (!activeBoard || !canEditActiveBoard) return;
     const idx = activeBoard.cards.findIndex((c) => c.id === cardId);
     if (idx === -1) return;
+    if (!canModifyCard(activeBoard.cards[idx])) {
+      addToast('โหมดปลอดภัยเปิดอยู่ — แก้ไขหรือย้ายได้เฉพาะโน้ตของคุณ');
+      return;
+    }
     const [card] = activeBoard.cards.splice(idx, 1);
     const oldColId = card.columnId;
     card.columnId = targetColId;
@@ -1289,8 +1815,11 @@ function createAppStore() {
     activeBoard.cards.push({
       id: uid('card'),
       rotation: randomRotation(),
+      createdById: currentUser?.id || '',
       createdBy: currentUser?.displayName || 'User',
       createdByRole: currentUser?.roleTag || '',
+      groupTag: '',
+      reviewStatus: '',
       votes: [],
       feedback: '',
       ...payload
@@ -1303,6 +1832,10 @@ function createAppStore() {
     if (!activeBoard || !canEditActiveBoard) return;
     const card = activeBoard.cards.find((c) => c.id === cardId);
     if (!card) return;
+    if (!canModifyCard(card)) {
+      addToast('โหมดปลอดภัยเปิดอยู่ — แก้ไขได้เฉพาะโน้ตของคุณ');
+      return;
+    }
     Object.assign(card, payload);
     persistActiveBoard(`แก้ไข "${card.title}"`);
     addToast('บันทึกการแก้ไขแล้ว');
@@ -1312,6 +1845,10 @@ function createAppStore() {
     if (!activeBoard || !canEditActiveBoard) return;
     const target = activeBoard.cards.find((c) => c.id === cardId);
     if (!target) return;
+    if (!canModifyCard(target)) {
+      addToast('โหมดปลอดภัยเปิดอยู่ — ลบได้เฉพาะโน้ตของคุณ');
+      return;
+    }
     activeBoard.cards = activeBoard.cards.filter((c) => c.id !== cardId);
     persistActiveBoard(`ลบโน้ต "${target.title}"`);
     addToast('ลบโน้ตแล้ว');
@@ -1324,7 +1861,10 @@ function createAppStore() {
     const copy = deepClone(orig);
     copy.id = uid('card');
     copy.title = orig.title + ' (สำเนา)';
+    copy.createdById = currentUser?.id || '';
+    copy.createdBy = currentUser?.displayName || 'User';
     copy.pinned = false;
+    copy.reviewStatus = '';
     copy.votes = [];
     copy.rotation = randomRotation();
     copy.updatedAt = todayIso();
@@ -1336,7 +1876,7 @@ function createAppStore() {
   function togglePin(cardId) {
     if (!activeBoard || !canEditActiveBoard) return;
     const card = activeBoard.cards.find((c) => c.id === cardId);
-    if (!card) return;
+    if (!card || !canModifyCard(card)) return;
     card.pinned = !card.pinned;
     persistActiveBoard(`${card.pinned ? 'ปักหมุด' : 'ถอนหมุด'} "${card.title}"`);
   }
@@ -1344,7 +1884,7 @@ function createAppStore() {
   function updateCardColor(cardId, color) {
     if (!activeBoard || !canEditActiveBoard) return;
     const card = activeBoard.cards.find((c) => c.id === cardId);
-    if (!card) return;
+    if (!card || !canModifyCard(card)) return;
     card.color = color;
     persistActiveBoard(`เปลี่ยนสี "${card.title}"`);
   }
@@ -1352,26 +1892,26 @@ function createAppStore() {
   function toggleChecklistItem(cardId, idx, checked) {
     if (!activeBoard || !canEditActiveBoard) return;
     const card = activeBoard.cards.find((c) => c.id === cardId);
-    if (!card || !card.checklist?.[idx]) return;
+    if (!card || !card.checklist?.[idx] || !canModifyCard(card)) return;
     card.checklist[idx].done = checked;
     card.updatedAt = todayIso();
     persistActiveBoard(`${checked ? 'ติ๊กเสร็จ' : 'ยกเลิกติ๊ก'} "${card.checklist[idx].text}"`);
   }
 
   function saveColumn({ id, title, emoji, accent }) {
-    if (!activeBoard || !canEditActiveBoard) return;
+    if (!activeBoard || !canManageColumns) return;
     if (id) {
       const col = activeBoard.columns.find((c) => c.id === id);
       if (col) { col.title = title; col.emoji = emoji; col.accent = accent; }
-      persistActiveBoard(`แก้ไขคอลัมน์ "${emoji} ${title}"`);
+      persistActiveBoard(`แก้ไขคอลัมน์ "${title}"`);
     } else {
       activeBoard.columns.push({ id: uid('col'), title, emoji, accent });
-      persistActiveBoard(`เพิ่มคอลัมน์ "${emoji} ${title}"`);
+      persistActiveBoard(`เพิ่มคอลัมน์ "${title}"`);
     }
   }
 
   function moveColumn(colId, dir) {
-    if (!activeBoard || !canEditActiveBoard) return;
+    if (!activeBoard || !canManageColumns) return;
     const idx = activeBoard.columns.findIndex((c) => c.id === colId);
     const next = idx + dir;
     if (idx < 0 || next < 0 || next >= activeBoard.columns.length) return;
@@ -1382,7 +1922,7 @@ function createAppStore() {
   }
 
   function deleteColumn(colId) {
-    if (!activeBoard || !canEditActiveBoard || activeBoard.columns.length <= 1) return;
+    if (!activeBoard || !canManageColumns || activeBoard.columns.length <= 1) return;
     const col = activeBoard.columns.find((c) => c.id === colId);
     activeBoard.columns = activeBoard.columns.filter((c) => c.id !== colId);
     const fallback = activeBoard.columns[0].id;
@@ -1453,9 +1993,9 @@ function createAppStore() {
   }
 
   function clearActiveBoardCards() {
-    if (!activeBoard || !canEditActiveBoard) return;
+    if (!activeBoard || !canManageColumns) return;
     activeBoard.cards = [];
-    persistActiveBoard('ล้าง Post-it ทั้งหมดในบอร์ด');
+    persistActiveBoard('ล้างโน้ตทั้งหมดในบอร์ด');
     addToast('ล้างโน้ตทั้งหมดแล้ว');
   }
 
@@ -1541,6 +2081,11 @@ function createAppStore() {
     get currentUserBoardRole() { return currentUserBoardRole; },
     get canEditActiveBoard() { return canEditActiveBoard; },
     get isCurrentUserInstructor() { return isCurrentUserInstructor; },
+    get activeClassroom() { return activeClassroom; },
+    get canManageColumns() { return canManageColumns; },
+    get isAnonymizedView() { return isAnonymizedView; },
+    get timerSecondsLeft() { return timerSecondsLeft; },
+    get pulseStats() { return pulseStats; },
     get nonOwnerMembers() { return nonOwnerMembers; },
     get allNonOwnersLocked() { return allNonOwnersLocked; },
     get allThemes() { return allThemes; },
@@ -1552,6 +2097,8 @@ function createAppStore() {
     set mobileSidebarOpen(v) { mobileSidebarOpen = v; },
     get visibleMemberCards() { return visibleMemberCards; },
     get boardCategories() { return boardCategories; },
+    get boardGroups() { return boardGroups; },
+    get participationReport() { return participationReport; },
     get doneColumnId() { return doneColumnId; },
     get progress() { return progress; },
     get hasActiveFilters() { return hasActiveFilters; },
@@ -1562,6 +2109,26 @@ function createAppStore() {
     requestConfirm,
     resolveConfirm,
     toggleProjectorMode,
+    syncTimerTicker,
+    toggleStudentSafeMode,
+    toggleAnonymousMode,
+    startClassroomTimer,
+    pauseClassroomTimer,
+    resumeClassroomTimer,
+    resetClassroomTimer,
+    clearClassroomTimer,
+    startPulseCheck,
+    resetPulseCheck,
+    stopPulseCheck,
+    submitPulseResponse,
+    setCardReviewStatus,
+    openSpotlight,
+    closeSpotlight,
+    exportParticipationCsv,
+    exportBoardMarkdown,
+    copyBoardMarkdown,
+    formatMemberDisplayName,
+    canModifyCard,
     savePrefs,
     persistActiveBoard,
     syncBodyTheme,

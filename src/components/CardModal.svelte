@@ -2,6 +2,7 @@
   import {
     store,
     NOTE_COLORS,
+    REVIEW_STAMPS,
     deepClone,
     uid,
     todayIso,
@@ -18,6 +19,8 @@
   let assignees = $state([]);
   let columnId = $state('');
   let category = $state('');
+  let groupTag = $state('');
+  let reviewStatus = $state('');
   let reference = $state('');
   let priority = $state('normal');
   let dueDate = $state('');
@@ -27,17 +30,25 @@
   let checklist = $state([]);
   let newCkText = $state('');
 
+  const defaultGroupSuggestions = ['กลุ่ม 1', 'กลุ่ม 2', 'กลุ่ม 3', 'กลุ่ม 4', 'กลุ่ม 5', 'กลุ่ม 6'];
+
   const card = $derived(
     store.ui.cardModal.cardId
       ? store.activeBoard?.cards.find((c) => c.id === store.ui.cardModal.cardId) || null
       : null
   );
 
+  const canModifyThisCard = $derived(card ? store.canModifyCard(card) : store.canEditActiveBoard);
+
+  const groupSuggestions = $derived(
+    Array.from(new Set([...defaultGroupSuggestions, ...store.boardGroups]))
+  );
+
   $effect(() => {
     if (!store.ui.cardModal.open) return;
     const existing = card;
     if (existing) {
-      view = store.ui.cardModal.mode === 'edit' && store.canEditActiveBoard ? 'edit' : 'read';
+      view = store.ui.cardModal.mode === 'edit' && store.canModifyCard(existing) ? 'edit' : 'read';
       loadFromCard(existing);
     } else {
       view = 'create';
@@ -54,6 +65,8 @@
       }
       columnId = store.ui.cardModal.defaultColId || store.activeBoard?.columns[0]?.id || '';
       category = '';
+      groupTag = store.filters.group !== 'all' ? store.filters.group : '';
+      reviewStatus = '';
       reference = '';
       priority = 'normal';
       dueDate = '';
@@ -72,6 +85,8 @@
     assignees = [...store.getCardAssignees(c)];
     columnId = c.columnId || store.activeBoard?.columns[0]?.id || '';
     category = c.category || '';
+    groupTag = c.groupTag || '';
+    reviewStatus = c.reviewStatus || '';
     reference = c.reference || '';
     priority = c.priority || 'normal';
     dueDate = c.dueDate || '';
@@ -102,7 +117,7 @@
   }
 
   async function onDeleteCurrentCard() {
-    if (!card) return;
+    if (!card || !canModifyThisCard) return;
     const ok = await store.requestConfirm({
       title: `ลบโน้ต "${card.title}"?`,
       message: 'โน้ตใบนี้จะถูกลบออกจากบอร์ดอย่างถาวร',
@@ -117,13 +132,15 @@
 
   function onSubmit(e) {
     e.preventDefault();
-    if (!title.trim() || !store.canEditActiveBoard) return;
+    if (!title.trim() || !canModifyThisCard) return;
     const payload = {
       assignees: [...assignees],
       columnId,
       title: title.trim(),
       description: description.trim(),
-      feedback: feedback.trim(),
+      feedback: store.isCurrentUserInstructor ? feedback.trim() : (card?.feedback || ''),
+      groupTag: groupTag.trim(),
+      reviewStatus: store.isCurrentUserInstructor ? reviewStatus : (card?.reviewStatus || ''),
       color,
       category: category.trim(),
       reference: reference.trim(),
@@ -159,7 +176,7 @@
           <h2 class="modal-heading">
             {view === 'create' ? 'แปะโน้ตใหม่' : view === 'read' ? 'รายละเอียดโน้ต' : 'แก้ไขโน้ต'}
           </h2>
-          {#if store.canEditActiveBoard}
+          {#if canModifyThisCard}
             <div class="modal-color-picker" role="group" aria-label="เลือกสีกระดาษโน้ต">
               {#each NOTE_COLORS as c}
                 <button
@@ -179,7 +196,18 @@
         </div>
 
         <div class="modal-header-actions">
-          {#if view !== 'create' && card && store.canEditActiveBoard}
+          {#if view !== 'create' && card}
+            <button
+              type="button"
+              class="icon-btn"
+              title="ขยายขึ้นกลางจอ (Spotlight)"
+              aria-label="ขยายโน้ตขึ้นกลางจอ"
+              onclick={() => { const id = card.id; const cid = card.columnId; close(); store.openSpotlight(id, cid); }}
+            >
+              <Icon name="spotlight" size={15} />
+            </button>
+          {/if}
+          {#if view !== 'create' && card && canModifyThisCard}
             <button
               type="button"
               class="btn btn-ink-outline"
@@ -192,7 +220,7 @@
               <span>{view === 'read' ? 'แก้ไข' : 'มุมมองอ่าน'}</span>
             </button>
           {/if}
-          {#if store.canEditActiveBoard}
+          {#if canModifyThisCard}
             <button
               type="button"
               class="icon-btn"
@@ -230,9 +258,16 @@
         {@const dueState = card.columnId !== store.doneColumnId ? isDueSoonOrOverdue(card.dueDate) : null}
         {@const votes = Array.isArray(card.votes) ? card.votes : []}
         {@const hasVoted = store.currentUser ? votes.includes(store.currentUser.id) : false}
+        {@const activeStamp = REVIEW_STAMPS.find((s) => s.id === card.reviewStatus)}
 
         <div class="detail-view">
           <div class="detail-meta-strip">
+            {#if activeStamp}
+              <span class="review-stamp stamp-{activeStamp.tone}">
+                <Icon name={activeStamp.icon} size={12} />
+                <span>{activeStamp.label}</span>
+              </span>
+            {/if}
             {#each cardAssignees as uid (uid)}
               {@const member = store.resolveMember(uid)}
               {#if member}
@@ -247,10 +282,11 @@
                   {:else}
                     <span class="assignee-dot" aria-hidden="true"></span>
                   {/if}
-                  <span>{member.displayName}</span>
+                  <span>{store.formatMemberDisplayName(member)}</span>
                 </span>
               {/if}
             {/each}
+            {#if card.groupTag}<span class="group-badge">{card.groupTag}</span>{/if}
             {#if card.category}<span class="cat-badge">{card.category}</span>{/if}
             {#if colObj}<span class="cat-badge">{colObj.title}</span>{/if}
             {#if card.priority === 'high'}
@@ -260,8 +296,6 @@
               </span>
             {:else if card.priority === 'low'}
               <span class="priority-badge priority-low">ไม่รีบ</span>
-            {:else}
-              <span class="cat-badge">ความสำคัญปกติ</span>
             {/if}
             {#if card.dueDate}
               <span class="due-badge {dueState ? `due-${dueState}` : ''}">
@@ -293,6 +327,28 @@
             <div class="detail-description">{card.description || 'ยังไม่มีรายละเอียดเพิ่มเติม'}</div>
           </div>
 
+          {#if store.isCurrentUserInstructor}
+            <div class="instructor-stamp-bar">
+              <span class="stamp-bar-label">
+                <Icon name="graduationCap" size={14} />
+                <span>ประทับสถานะตรวจงาน:</span>
+              </span>
+              <div class="stamp-btn-group">
+                {#each REVIEW_STAMPS as st (st.id)}
+                  <button
+                    type="button"
+                    class="stamp-choice-btn stamp-{st.tone}"
+                    class:active={card.reviewStatus === st.id}
+                    onclick={() => store.setCardReviewStatus(card.id, st.id)}
+                  >
+                    <Icon name={st.icon} size={13} />
+                    <span>{st.label}</span>
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {/if}
+
           {#if card.feedback}
             <div class="detail-block instructor-feedback-block">
               <div class="detail-block-label">
@@ -323,7 +379,7 @@
                     <input
                       type="checkbox"
                       checked={item.done}
-                      disabled={!store.canEditActiveBoard}
+                      disabled={!canModifyThisCard}
                       onchange={(e) => store.toggleChecklistItem(card.id, idx, e.currentTarget.checked)}
                     />
                     <span>{item.text}</span>
@@ -334,7 +390,7 @@
           </div>
 
           <div class="modal-footer">
-            {#if store.canEditActiveBoard}
+            {#if canModifyThisCard}
               <div class="detail-move-wrap">
                 <label for="quickMoveCol">ย้ายคอลัมน์:</label>
                 <select
@@ -350,7 +406,7 @@
             {:else}
               <span class="viewer-pill">
                 <Icon name="lock" size={12} />
-                <span>โหมดดูอย่างเดียว</span>
+                <span>{store.activeClassroom.studentSafeMode ? 'โหมดปลอดภัย (อ่านอย่างเดียว)' : 'โหมดดูอย่างเดียว'}</span>
               </span>
             {/if}
 
@@ -365,7 +421,7 @@
                 <Icon name="thumbsUp" size={13} />
                 <span>เห็นด้วย ({votes.length})</span>
               </button>
-              {#if store.canEditActiveBoard}
+              {#if canModifyThisCard}
                 <button type="button" class="btn btn-ink-outline" onclick={() => { loadFromCard(card); view = 'edit'; }}>
                   <Icon name="edit" size={14} />
                   <span>{store.isCurrentUserInstructor ? 'แก้ไข / ให้ข้อเสนอแนะ' : 'แก้ไขข้อมูล'}</span>
@@ -404,13 +460,13 @@
                   {#if memberIsInst}
                     <Icon name="graduationCap" size={13} />
                   {/if}
-                  <span>{m.displayName}</span>
+                  <span>{store.formatMemberDisplayName(m)}</span>
                 </label>
               {/each}
             </div>
           </div>
 
-          <div class="form-grid">
+          <div class="form-grid three-col">
             <div class="form-field">
               <label for="cardColSel">สถานะ (คอลัมน์)</label>
               <select id="cardColSel" bind:value={columnId}>
@@ -420,13 +476,29 @@
               </select>
             </div>
             <div class="form-field">
-              <label for="cardCatInp">หมวดหมู่ / กลุ่ม / บทเรียน</label>
+              <label for="cardGroupInp">กลุ่ม / Section</label>
+              <input
+                id="cardGroupInp"
+                type="text"
+                list="groupDatalist"
+                bind:value={groupTag}
+                placeholder="เช่น กลุ่ม 1, Sec 02..."
+                maxlength="24"
+              />
+              <datalist id="groupDatalist">
+                {#each groupSuggestions as g}
+                  <option value={g}></option>
+                {/each}
+              </datalist>
+            </div>
+            <div class="form-field">
+              <label for="cardCatInp">หมวดหมู่ / บทเรียน</label>
               <input
                 id="cardCatInp"
                 type="text"
                 list="catDatalist"
                 bind:value={category}
-                placeholder="เช่น กลุ่ม 1, บทที่ 4, คำถาม, Frontend..."
+                placeholder="เช่น บทที่ 4, คำถาม..."
               />
               <datalist id="catDatalist">
                 {#each store.boardCategories as c}
@@ -434,6 +506,9 @@
                 {/each}
               </datalist>
             </div>
+          </div>
+
+          <div class="form-grid">
             <div class="form-field">
               <label for="cardPriSel">ระดับความสำคัญ</label>
               <select id="cardPriSel" bind:value={priority}>
@@ -468,15 +543,34 @@
             ></textarea>
           </div>
 
-          <div class="form-field">
-            <label for="cardFeedbackInp">ข้อเสนอแนะจากอาจารย์ / หมายเหตุตรวจงาน (ไม่บังคับ)</label>
-            <textarea
-              id="cardFeedbackInp"
-              rows="2"
-              bind:value={feedback}
-              placeholder="บันทึกคำแนะนำ ข้อสังเกต หรือผลการตรวจงานเพื่อให้นักศึกษาเห็นชัดเจนบนการ์ด..."
-            ></textarea>
-          </div>
+          {#if store.isCurrentUserInstructor}
+            <div class="form-field">
+              <span class="field-label">สถานะการตรวจงาน (สำหรับอาจารย์)</span>
+              <div class="stamp-btn-group">
+                {#each REVIEW_STAMPS as st (st.id)}
+                  <button
+                    type="button"
+                    class="stamp-choice-btn stamp-{st.tone}"
+                    class:active={reviewStatus === st.id}
+                    onclick={() => (reviewStatus = reviewStatus === st.id ? '' : st.id)}
+                  >
+                    <Icon name={st.icon} size={13} />
+                    <span>{st.label}</span>
+                  </button>
+                {/each}
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label for="cardFeedbackInp">ข้อเสนอแนะจากอาจารย์ / หมายเหตุตรวจงาน</label>
+              <textarea
+                id="cardFeedbackInp"
+                rows="2"
+                bind:value={feedback}
+                placeholder="บันทึกคำแนะนำ ข้อสังเกต หรือผลการตรวจงานเพื่อให้นักศึกษาเห็นชัดเจนบนการ์ด..."
+              ></textarea>
+            </div>
+          {/if}
 
           <div class="checklist-section">
             <div class="checklist-header">
