@@ -7,8 +7,17 @@
 // Supports both legacy anon JWT (eyJ...) and new publishable keys (sb_publishable_...)
 // ============================================================================
 
-const SUPABASE_URL = String(import.meta.env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
-const SUPABASE_ANON_KEY = String(import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
+function cleanEnvValue(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/^["'`]+|["'`]+$/g, '')
+    .trim();
+}
+
+const rawSupabaseUrl = cleanEnvValue(import.meta.env.VITE_SUPABASE_URL).replace(/\/+$/, '');
+const SUPABASE_URL =
+  rawSupabaseUrl && !/^https?:\/\//i.test(rawSupabaseUrl) ? `https://${rawSupabaseUrl}` : rawSupabaseUrl;
+const SUPABASE_ANON_KEY = cleanEnvValue(import.meta.env.VITE_SUPABASE_ANON_KEY);
 const SESSION_STORAGE_KEY = 'glassboard_sb_session_v1';
 
 export function isSupabaseConfigured() {
