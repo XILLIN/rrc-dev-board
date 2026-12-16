@@ -2578,6 +2578,28 @@ body[data-tone="dark"] .welcome-tpl-tag { color: #7dd3fc; }
   color: var(--text-muted);
 }
 
+/* Directional Edge Auto-Scroll Indicator while dragging across columns */
+.drag-edge-indicator {
+  position: fixed;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 84px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(20px) saturate(1.6);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  border: 1px solid var(--accent-primary);
+  color: var(--accent-primary);
+  box-shadow: 0 10px 28px var(--accent-glow);
+  pointer-events: none;
+  z-index: 160;
+}
+.drag-edge-indicator.edge-left { left: 16px; }
+.drag-edge-indicator.edge-right { right: 16px; }
+
 /* Toasts */
 .toast-container { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 200; pointer-events: none; }
 .toast {

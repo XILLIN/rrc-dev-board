@@ -17,6 +17,7 @@
   let draggedCardId = $state(null);
   let dragOverColId = $state(null);
   let dragBeforeCardId = $state(null);
+  let dragScrollDir = $state(null); // 'left' | 'right' | null
 
   // Mobile touch long-press drag state
   let touchDrag = $state(null);
@@ -25,6 +26,7 @@
   let suppressClickUntil = 0;
   let autoScrollRaf = null;
   let lastPointerPos = { x: 0, y: 0 };
+  let desktopDragActive = false;
 
   let composerColId = $state(null);
   let composerText = $state('');
@@ -118,11 +120,120 @@
     if (ok) store.deleteCard(card.id);
   }
 
+  // =========================================================================
+  // Unified Smooth Directional Auto-Scroll (Desktop Mouse + Mobile Touch)
+  // =========================================================================
+  function runDragAutoScroll() {
+    if ((!desktopDragActive && !touchDrag) || !viewportEl) {
+      autoScrollRaf = null;
+      dragScrollDir = null;
+      return;
+    }
+
+    const rect = viewportEl.getBoundingClientRect();
+    const isTouch = Boolean(touchDrag);
+    const edge = isTouch
+      ? Math.min(96, Math.max(64, rect.width * 0.22))
+      : Math.min(160, Math.max(96, rect.width * 0.14));
+    const maxSpeed = isTouch ? 20 : 28;
+    const { x, y } = lastPointerPos;
+
+    let dir = null;
+    if (x < rect.left + edge && viewportEl.scrollLeft > 0) {
+      const ratio = Math.min(1, Math.max(0, (rect.left + edge - x) / edge));
+      const step = Math.ceil(4 + ratio * ratio * maxSpeed);
+      viewportEl.scrollLeft -= step;
+      dir = 'left';
+    } else if (
+      x > rect.right - edge &&
+      viewportEl.scrollLeft + viewportEl.clientWidth < viewportEl.scrollWidth - 1
+    ) {
+      const ratio = Math.min(1, Math.max(0, (x - (rect.right - edge)) / edge));
+      const step = Math.ceil(4 + ratio * ratio * maxSpeed);
+      viewportEl.scrollLeft += step;
+      dir = 'right';
+    }
+
+    dragScrollDir = dir;
+
+    // Also auto-scroll the hovered column vertically when dragging near top/bottom
+    const els = document.elementsFromPoint(
+      Math.min(Math.max(x, rect.left + 4), rect.right - 4),
+      Math.min(Math.max(y, rect.top + 4), rect.bottom - 4)
+    );
+    const cardsEl = els.find((el) => el.classList?.contains('column-cards'));
+    if (cardsEl) {
+      const cRect = cardsEl.getBoundingClientRect();
+      const vEdge = 64;
+      if (y < cRect.top + vEdge) {
+        const vRatio = Math.min(1, Math.max(0, (cRect.top + vEdge - y) / vEdge));
+        cardsEl.scrollTop -= Math.ceil(3 + vRatio * 12);
+      } else if (y > cRect.bottom - vEdge) {
+        const vRatio = Math.min(1, Math.max(0, (y - (cRect.bottom - vEdge)) / vEdge));
+        cardsEl.scrollTop += Math.ceil(3 + vRatio * 12);
+      }
+    }
+
+    // Keep touch drop-target synced as the board scrolls underneath the finger
+    if (touchDrag && dir) {
+      updateTouchDropTarget(x, y);
+    }
+
+    autoScrollRaf = requestAnimationFrame(runDragAutoScroll);
+  }
+
+  function startDragAutoScroll() {
+    if (!autoScrollRaf) {
+      autoScrollRaf = requestAnimationFrame(runDragAutoScroll);
+    }
+  }
+
+  function stopDragAutoScroll() {
+    if (autoScrollRaf) {
+      cancelAnimationFrame(autoScrollRaf);
+      autoScrollRaf = null;
+    }
+    dragScrollDir = null;
+  }
+
+  function onWindowDragOver(e) {
+    if (!desktopDragActive) return;
+    if (e.clientX === 0 && e.clientY === 0) return;
+    lastPointerPos = { x: e.clientX, y: e.clientY };
+  }
+
+  function stopDesktopDrag() {
+    desktopDragActive = false;
+    window.removeEventListener('dragover', onWindowDragOver);
+    stopDragAutoScroll();
+    draggedCardId = null;
+    dragOverColId = null;
+    dragBeforeCardId = null;
+  }
+
+  $effect(() => {
+    return () => {
+      stopDesktopDrag();
+      cleanupTouchDrag(false);
+    };
+  });
+
   // Desktop HTML5 Drag & Drop
+  function onDragOverViewport(e) {
+    if (!desktopDragActive) return;
+    e.preventDefault();
+    if (e.clientX !== 0 || e.clientY !== 0) {
+      lastPointerPos = { x: e.clientX, y: e.clientY };
+    }
+  }
+
   function onDragOverZone(e, colId) {
     if (!store.canEditActiveBoard) return;
     e.preventDefault();
     if (!draggedCardId) return;
+    if (e.clientX !== 0 || e.clientY !== 0) {
+      lastPointerPos = { x: e.clientX, y: e.clientY };
+    }
     dragOverColId = colId;
     const zone = e.currentTarget;
     const cardEls = [...zone.querySelectorAll('.postit-card:not(.dragging)')];
@@ -143,9 +254,7 @@
     e.preventDefault();
     const cid = draggedCardId || e.dataTransfer.getData('text/plain');
     if (cid) store.moveCard(cid, colId, dragBeforeCardId);
-    draggedCardId = null;
-    dragOverColId = null;
-    dragBeforeCardId = null;
+    stopDesktopDrag();
   }
 
   // Mobile Touch Drag & Drop (Long-press 260ms + Edge Auto-Scroll)
@@ -184,41 +293,12 @@
     dragBeforeCardId = after.id;
   }
 
-  function runTouchAutoScroll() {
-    if (!touchDrag || !viewportEl) {
-      autoScrollRaf = null;
-      return;
-    }
-    const rect = viewportEl.getBoundingClientRect();
-    const edge = 64;
-    const { x, y } = lastPointerPos;
-
-    if (x < rect.left + edge) {
-      viewportEl.scrollLeft -= Math.ceil(((rect.left + edge - x) / edge) * 14);
-    } else if (x > rect.right - edge) {
-      viewportEl.scrollLeft += Math.ceil(((x - (rect.right - edge)) / edge) * 14);
-    }
-
-    const els = document.elementsFromPoint(x, y);
-    const cardsEl = els.find((el) => el.classList?.contains('column-cards'));
-    if (cardsEl) {
-      const cRect = cardsEl.getBoundingClientRect();
-      if (y < cRect.top + 48) cardsEl.scrollTop -= 8;
-      else if (y > cRect.bottom - 48) cardsEl.scrollTop += 8;
-    }
-
-    autoScrollRaf = requestAnimationFrame(runTouchAutoScroll);
-  }
-
   function cleanupTouchDrag(commit = false) {
     if (longPressTimer) {
       clearTimeout(longPressTimer);
       longPressTimer = null;
     }
-    if (autoScrollRaf) {
-      cancelAnimationFrame(autoScrollRaf);
-      autoScrollRaf = null;
-    }
+    stopDragAutoScroll();
     window.removeEventListener('pointermove', onWindowTouchMove);
     window.removeEventListener('pointerup', onWindowTouchEnd);
     window.removeEventListener('pointercancel', onWindowTouchCancel);
@@ -298,7 +378,7 @@
       };
       window.addEventListener('touchmove', preventTouchScroll, { passive: false });
       updateTouchDropTarget(lastPointerPos.x, lastPointerPos.y);
-      autoScrollRaf = requestAnimationFrame(runTouchAutoScroll);
+      startDragAutoScroll();
     }, 260);
   }
 
@@ -310,7 +390,13 @@
   }
 </script>
 
-<main class="board-viewport" bind:this={viewportEl}>
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<main class="board-viewport" bind:this={viewportEl} ondragover={onDragOverViewport}>
+  {#if dragScrollDir}
+    <div class="drag-edge-indicator edge-{dragScrollDir}" aria-hidden="true">
+      <Icon name={dragScrollDir === 'left' ? 'chevronLeft' : 'chevronRight'} size={22} />
+    </div>
+  {/if}
   {#if store.activeBoard}
     <div class="board-columns" aria-label="คอลัมน์บอร์ดงาน">
       {#each store.activeBoard.columns as col, colIndex (col.id)}
@@ -415,10 +501,14 @@
                   ondragstart={(e) => {
                     if (!canModify) return;
                     draggedCardId = card.id;
+                    desktopDragActive = true;
+                    lastPointerPos = { x: e.clientX, y: e.clientY };
+                    window.addEventListener('dragover', onWindowDragOver);
+                    startDragAutoScroll();
                     e.dataTransfer.effectAllowed = 'move';
                     e.dataTransfer.setData('text/plain', card.id);
                   }}
-                  ondragend={() => { draggedCardId = null; dragOverColId = null; dragBeforeCardId = null; }}
+                  ondragend={stopDesktopDrag}
                   onkeydown={(e) => {
                     if (e.target !== e.currentTarget) return;
                     if (e.key === 'Enter' || e.key === ' ') {
