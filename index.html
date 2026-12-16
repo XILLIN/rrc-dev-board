@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reruncommu Dev Board — Post-it Todo &amp; Roadmap</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Mali:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body data-theme="studio">
+  <!-- Top Header -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand-note" aria-hidden="true">
+        <span class="brand-tape"></span>
+        <span>📌</span>
+      </div>
+      <div class="brand-text">
+        <div class="brand-title-row">
+          <h1 id="boardTitle" class="board-title" contenteditable="true" spellcheck="false" title="คลิกเพื่อแก้ชื่อบอร์ด">Reruncommu Dev Board</h1>
+          <span id="saveStatus" class="save-badge" title="ข้อมูลบันทึกอัตโนมัติในเบราว์เซอร์">● บันทึกแล้ว</span>
+        </div>
+        <p id="boardSubtitle" class="board-subtitle">บอร์ด Post-it ติดตามระบบเซิร์ฟเวอร์ — สไตล์ Trello</p>
+      </div>
+    </div>
+
+    <div class="topbar-center">
+      <div class="progress-widget" id="progressWidget" title="สัดส่วนระบบที่อยู่ในคอลัมน์เสร็จแล้ว">
+        <div class="progress-meta">
+          <span class="progress-label">ความคืบหน้าระบบ</span>
+          <strong id="progressText" class="progress-value">0 / 0 (0%)</strong>
+        </div>
+        <div class="progress-track">
+          <div id="progressFill" class="progress-fill" style="width: 0%"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <div class="theme-switcher" role="group" aria-label="เลือกพื้นหลังบอร์ด">
+        <button class="theme-btn active" data-theme-choice="studio" title="พื้นหลังกระดาษสตูดิโอ">📄 สตูดิโอ</button>
+        <button class="theme-btn" data-theme-choice="cork" title="พื้นหลังกระดานไม้ก๊อก">🪵 ก๊อก</button>
+        <button class="theme-btn" data-theme-choice="dark" title="พื้นหลังโหมดมืด">🌙 มืด</button>
+      </div>
+
+      <button id="openNewCardBtn" class="btn btn-primary">
+        <span>＋</span> แปะ Post-it
+      </button>
+
+      <div class="dropdown" id="toolsDropdown">
+        <button id="toolsMenuBtn" class="btn btn-ghost" aria-haspopup="true" aria-expanded="false" title="จัดการข้อมูลบอร์ด">
+          ⚙️ จัดการ
+        </button>
+        <div class="dropdown-menu" id="toolsMenu" role="menu">
+          <button class="dropdown-item" id="exportJsonBtn" role="menuitem">💾 ส่งออกเป็นไฟล์ JSON</button>
+          <button class="dropdown-item" id="importJsonBtn" role="menuitem">📂 นำเข้าไฟล์ JSON</button>
+          <div class="dropdown-divider"></div>
+          <button class="dropdown-item" id="resetDefaultBtn" role="menuitem">🔄 รีเซ็ตเป็นระบบจาก Workspace</button>
+          <button class="dropdown-item danger" id="clearBoardBtn" role="menuitem">🗑️ ล้างการ์ดทั้งหมด (เริ่มใหม่)</button>
+        </div>
+      </div>
+      <input type="file" id="importFileInput" accept="application/json" hidden />
+    </div>
+  </header>
+
+  <!-- Filter & Search Bar -->
+  <section class="filterbar" aria-label="ค้นหาและกรอง Post-it">
+    <div class="search-box">
+      <span class="search-icon" aria-hidden="true">🔍</span>
+      <input
+        type="search"
+        id="searchInput"
+        placeholder="ค้นหาชื่อระบบ, โฟลเดอร์ (เช่น RR_garage, PZ_), คนทำ..."
+        autocomplete="off"
+      />
+    </div>
+
+    <div class="filter-group">
+      <span class="filter-label">หมวดหมู่:</span>
+      <div id="categoryFilters" class="chip-list"></div>
+    </div>
+
+    <div class="filter-group color-filter-group">
+      <span class="filter-label">สีโน้ต:</span>
+      <div id="colorFilters" class="color-dot-list"></div>
+    </div>
+
+    <button id="clearFiltersBtn" class="btn btn-subtle hidden">ล้างตัวกรอง ✕</button>
+  </section>
+
+  <!-- Main Trello Kanban Board -->
+  <main class="board-viewport">
+    <div id="boardColumns" class="board-columns" aria-label="คอลัมน์บอร์ดงาน"></div>
+  </main>
+
+  <!-- Card Detail / Edit Modal (Big Post-it Style) -->
+  <div id="cardModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalHeading">
+    <div id="cardModal" class="postit-modal note-yellow">
+      <div class="modal-tape" aria-hidden="true"></div>
+      <div class="modal-header">
+        <div class="modal-header-left">
+          <span id="modalHeading" class="modal-kicker">แก้ไข Post-it</span>
+          <div class="modal-color-picker" id="modalColorPicker" aria-label="เลือกสี Post-it"></div>
+        </div>
+        <div class="modal-header-actions">
+          <button type="button" id="modalPinBtn" class="icon-btn" title="ปักหมุดไว้บนสุด">📌</button>
+          <button type="button" id="modalDuplicateBtn" class="icon-btn" title="ทำสำเนาโน้ตนี้">📋</button>
+          <button type="button" id="modalCloseBtn" class="icon-btn" title="ปิด (Esc)">✕</button>
+        </div>
+      </div>
+
+      <form id="cardForm" class="modal-body">
+        <input type="hidden" id="cardIdInput" />
+
+        <div class="form-field">
+          <label for="cardTitleInput">ชื่อระบบ / งาน</label>
+          <input type="text" id="cardTitleInput" class="note-title-input" placeholder="เช่น ระบบแจ้งเตือนรีเซิร์ฟ, แก้บั๊กการาจ..." required />
+        </div>
+
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="cardColumnSelect">สถานะ (คอลัมน์)</label>
+            <select id="cardColumnSelect"></select>
+          </div>
+          <div class="form-field">
+            <label for="cardCategoryInput">หมวดหมู่ระบบ</label>
+            <input type="text" id="cardCategoryInput" list="categoryDatalist" placeholder="เช่น Core, Vehicle, UI / HUD" />
+            <datalist id="categoryDatalist"></datalist>
+          </div>
+          <div class="form-field">
+            <label for="cardResourceInput">Resource / โฟลเดอร์</label>
+            <input type="text" id="cardResourceInput" placeholder="เช่น RR_garage หรือ [PZ_Menu]" />
+          </div>
+          <div class="form-field">
+            <label for="cardAssigneeInput">ผู้รับผิดชอบ (Dev)</label>
+            <input type="text" id="cardAssigneeInput" placeholder="เช่น Por, Syn, Team" />
+          </div>
+          <div class="form-field">
+            <label for="cardPrioritySelect">ความสำคัญ</label>
+            <select id="cardPrioritySelect">
+              <option value="high">🔥 ด่วนมาก</option>
+              <option value="normal">⚡ ปกติ</option>
+              <option value="low">🌿 ไม่รีบ</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="cardDateInput">อัปเดตล่าสุด</label>
+            <input type="date" id="cardDateInput" />
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="cardDescInput">รายละเอียด / บันทึกเพิ่มเติม</label>
+          <textarea id="cardDescInput" rows="3" placeholder="จดรายละเอียดว่าทำอะไรไปแล้วบ้าง เหลืออะไร หรือจุดที่ต้องเทส..."></textarea>
+        </div>
+
+        <!-- Checklist Section -->
+        <div class="checklist-section">
+          <div class="checklist-header">
+            <label>รายการย่อย (Checklist)</label>
+            <span id="modalChecklistSummary" class="checklist-summary">0 / 0</span>
+          </div>
+          <div class="checklist-progress-bar">
+            <div id="modalChecklistFill" class="checklist-progress-fill" style="width: 0%"></div>
+          </div>
+          <ul id="modalChecklistItems" class="checklist-items"></ul>
+          <div class="checklist-add-row">
+            <input type="text" id="newChecklistInput" placeholder="เพิ่มรายการย่อยแล้วกด Enter..." />
+            <button type="button" id="addChecklistBtn" class="btn btn-ink-outline">เพิ่ม</button>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="modalDeleteBtn" class="btn btn-danger-ghost">🗑️ ลบ Post-it</button>
+          <div class="modal-footer-right">
+            <button type="button" id="modalCancelBtn" class="btn btn-ink-ghost">ยกเลิก</button>
+            <button type="submit" class="btn btn-ink-primary">💾 บันทึกโน้ต</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add / Edit Column Modal -->
+  <div id="columnModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="columnModalTitle">
+    <div class="small-modal">
+      <div class="small-modal-header">
+        <h2 id="columnModalTitle">เพิ่มคอลัมน์ใหม่</h2>
+        <button type="button" id="columnModalClose" class="icon-btn">✕</button>
+      </div>
+      <form id="columnForm" class="small-modal-body">
+        <input type="hidden" id="columnIdInput" />
+        <div class="form-field">
+          <label for="columnTitleInput">ชื่อคอลัมน์</label>
+          <input type="text" id="columnTitleInput" placeholder="เช่น รออัปขึ้นเซิร์ฟจริง" required />
+        </div>
+        <div class="form-grid two-col">
+          <div class="form-field">
+            <label for="columnEmojiInput">ไอคอน (Emoji)</label>
+            <input type="text" id="columnEmojiInput" value="📌" maxlength="4" />
+          </div>
+          <div class="form-field">
+            <label for="columnAccentInput">สีแถบหัวคอลัมน์</label>
+            <input type="color" id="columnAccentInput" value="#3b82f6" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <span></span>
+          <div class="modal-footer-right">
+            <button type="button" id="columnCancelBtn" class="btn btn-ghost">ยกเลิก</button>
+            <button type="submit" class="btn btn-primary">บันทึกคอลัมน์</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script src="./default-data.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
