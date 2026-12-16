@@ -42,7 +42,7 @@
           <span class="user-role-pill">{store.currentUser.roleTag || 'Member'}</span>
         </div>
         <span class="user-mode-label">
-          {store.currentUser.isCloud ? '🟢 Cloud Sync' : '💾 Local Workspace'}
+          {store.currentUser.isCloud ? '🟢 REST API Sync' : '💾 Local Workspace'}
         </span>
       </div>
       <span class="user-edit-hint" aria-hidden="true">✎</span>

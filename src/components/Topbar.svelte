@@ -108,34 +108,31 @@
             <h1 class="board-title">{store.activeBoard.title || 'Untitled Board'}</h1>
           {/if}
 
-          <span
-            class="sync-pill"
-            class:sync-live={store.currentUser?.isCloud && store.cloud.connected && !store.cloud.lastError}
-            class:sync-error={Boolean(store.cloud.lastError)}
-          >
-            {#if store.currentUser?.isCloud && store.cloud.configured}
+          {#if store.currentUser?.isCloud && store.cloud.configured}
+            <button
+              type="button"
+              class="sync-pill sync-pill-btn"
+              class:sync-live={store.cloud.connected && !store.cloud.lastError}
+              class:sync-error={Boolean(store.cloud.lastError)}
+              title="คลิกเพื่อซิงค์บอร์ดผ่าน REST API ทันที (อัตโนมัติทุก 4 วิ)"
+              onclick={() => store.syncNow()}
+            >
               {#if store.cloud.lastError}
-                ⚠ ซิงค์ขัดข้อง
-              {:else if store.cloud.saving}
+                ⚠ ซิงค์ขัดข้อง (ลองใหม่)
+              {:else if store.cloud.saving || store.cloud.syncing}
                 ☁️ กำลังซิงค์...
               {:else if store.cloud.connected}
-                🟢 ซิงค์สด
+                🟢 REST Sync
               {:else}
                 ⏳ กำลังเชื่อม...
               {/if}
-            {:else}
-              💾 โหมด Local
-            {/if}
-          </span>
+            </button>
+          {:else}
+            <span class="sync-pill">💾 โหมด Local</span>
+          {/if}
 
           {#if !store.canEditActiveBoard}
             <span class="viewer-pill">👁️ ดูอย่างเดียว</span>
-          {/if}
-
-          {#if store.currentUser?.isCloud && store.cloud.connected && store.cloud.onlineActors.length > 0}
-            <span class="presence-pill">
-              👥 {store.cloud.onlineActors.length}: {store.cloud.onlineActors.slice(0, 3).join(' · ')}
-            </span>
           {/if}
         </div>
         <p class="board-subtitle">

@@ -604,6 +604,8 @@ body[data-tone="dark"] .orb { opacity: 0.28; }
 }
 .sync-pill.sync-live { color: #059669; background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.35); }
 .sync-pill.sync-error { color: #dc2626; background: rgba(239, 68, 68, 0.16); }
+.sync-pill-btn { cursor: pointer; transition: transform 0.14s ease, filter 0.14s ease; }
+.sync-pill-btn:hover { transform: translateY(-1px); filter: brightness(1.04); }
 body[data-tone="dark"] .sync-pill.sync-live { color: #6ee7b7; }
 
 .presence-pill {

@@ -1,13 +1,13 @@
 import { BOARD_TEMPLATES, AVATAR_PRESETS } from './defaultData.js';
 import { BUILTIN_THEMES, applyThemeConfig } from './themes.js';
-import { isSupabaseConfigured, createSupabaseInstance } from './supabase.js';
+import { isSupabaseConfigured, supabaseRest } from './supabase.js';
 
 const LOCAL_BOARDS_KEY = 'glassboard_local_boards_v1';
 const LOCAL_THEMES_KEY = 'glassboard_local_themes_v1';
 const LOCAL_PREFS_KEY = 'glassboard_user_prefs_v1';
 const LOCAL_USERS_KEY = 'glassboard_users_v1';
 const LOCAL_SESSION_KEY = 'glassboard_session_v1';
-const CLIENT_SESSION_ID = 'cli-' + Math.random().toString(36).slice(2, 10);
+const REST_SYNC_INTERVAL_MS = 4000;
 
 export { BOARD_TEMPLATES, AVATAR_PRESETS };
 
@@ -140,7 +140,8 @@ function createAppStore() {
     configured: false,
     connected: false,
     saving: false,
-    onlineActors: [],
+    syncing: false,
+    lastSyncAt: '',
     lastError: ''
   });
 
@@ -155,8 +156,10 @@ function createAppStore() {
     profileModalOpen: false
   });
 
-  let sbClient = null;
-  let sbChannel = null;
+  let syncTimer = null;
+  let syncTick = 0;
+  let pollInFlight = false;
+  let focusListenersBound = false;
   let cloudPushChain = Promise.resolve();
 
   function savePrefs() {
@@ -324,21 +327,33 @@ function createAppStore() {
   }
 
   // =========================================================================
-  // Supabase Cloud Integration
+  // Supabase Pure REST API + Smart Auto-Sync Polling (4s + Focus)
   // =========================================================================
   function initCloudClient() {
     cloud.configured = isSupabaseConfigured();
     cloud.lastError = '';
-    sbClient = createSupabaseInstance();
-    return Boolean(sbClient);
+    return cloud.configured;
+  }
+
+  function mapMemberRows(rows) {
+    return (Array.isArray(rows) ? rows : []).map((m) => ({
+      userId: m.user_id,
+      displayName: m.display_name,
+      role: m.role,
+      roleTag: m.role_tag,
+      avatarEmoji: m.avatar_emoji || '✨',
+      avatarColor: m.avatar_color || '#007aff'
+    }));
   }
 
   async function hydrateSupabaseProfile(authUser) {
     const meta = authUser.user_metadata || {};
     let prof = null;
     try {
-      const { data } = await sbClient.from('profiles').select('*').eq('id', authUser.id).maybeSingle();
-      prof = data;
+      prof = await supabaseRest.rest.selectSingle('profiles', {
+        select: '*',
+        id: `eq.${authUser.id}`
+      });
     } catch {}
     return {
       id: authUser.id,
@@ -351,11 +366,164 @@ function createAppStore() {
     };
   }
 
-  async function loadCloudWorkspace() {
-    if (!sbClient || !currentUser?.isCloud) return;
+  async function loadBoardRelations(board) {
+    if (!board || !currentUser?.isCloud) return;
     try {
-      const { data: rows, error } = await sbClient.from('app_boards').select('*').order('created_at', { ascending: true });
-      if (error) throw error;
+      const [mRows, aRows] = await Promise.all([
+        supabaseRest.rest.select('app_board_members', {
+          select: '*',
+          board_id: `eq.${board.id}`,
+          order: 'joined_at.asc'
+        }),
+        supabaseRest.rest.select('app_board_activity', {
+          select: '*',
+          board_id: `eq.${board.id}`,
+          order: 'created_at.desc',
+          limit: 50
+        })
+      ]);
+      board.members = mapMemberRows(mRows);
+      board.activities = Array.isArray(aRows) ? aRows : [];
+    } catch {}
+  }
+
+  function onWindowRefocus() {
+    if (!document.hidden && currentUser?.isCloud && activeBoard) {
+      pollActiveBoard({ includeRelations: true });
+    }
+  }
+
+  function stopActiveBoardSync() {
+    if (syncTimer) {
+      clearInterval(syncTimer);
+      syncTimer = null;
+    }
+    if (focusListenersBound && typeof window !== 'undefined') {
+      document.removeEventListener('visibilitychange', onWindowRefocus);
+      window.removeEventListener('focus', onWindowRefocus);
+      focusListenersBound = false;
+    }
+  }
+
+  async function pollActiveBoard({ force = false, includeRelations = false, showUpToDateToast = false } = {}) {
+    if (!currentUser?.isCloud || !cloud.configured || !activeBoard) return;
+    if (cloud.saving || pollInFlight) return;
+
+    const board = activeBoard;
+    pollInFlight = true;
+    if (force) cloud.syncing = true;
+
+    try {
+      const meta = await supabaseRest.rest.selectSingle('app_boards', {
+        select: 'version,updated_by,last_action',
+        id: `eq.${board.id}`
+      });
+
+      // Board was deleted or membership revoked
+      if (!meta) {
+        await loadCloudWorkspace();
+        return;
+      }
+
+      const remoteVer = Number(meta.version || 0);
+      const localVer = Number(board.version || 0);
+
+      if (remoteVer > localVer || force) {
+        const [freshRow, mRows, aRows] = await Promise.all([
+          supabaseRest.rest.selectSingle('app_boards', {
+            select: '*',
+            id: `eq.${board.id}`
+          }),
+          supabaseRest.rest.select('app_board_members', {
+            select: '*',
+            board_id: `eq.${board.id}`,
+            order: 'joined_at.asc'
+          }),
+          supabaseRest.rest.select('app_board_activity', {
+            select: '*',
+            board_id: `eq.${board.id}`,
+            order: 'created_at.desc',
+            limit: 50
+          })
+        ]);
+
+        if (freshRow && Number(freshRow.version || 0) > localVer) {
+          board.version = Number(freshRow.version);
+          board.title = freshRow.title;
+          board.subtitle = freshRow.subtitle || '';
+          board.icon = freshRow.icon || '📌';
+          board.themeId = freshRow.theme_id || board.themeId;
+          board.useMemberTabs = freshRow.use_role_tabs !== false;
+          if (freshRow.data) {
+            board.columns = freshRow.data.columns || board.columns;
+            board.cards = freshRow.data.cards || board.cards;
+          }
+          syncBodyTheme();
+          addToast(`⚡ ${freshRow.updated_by || 'เพื่อนร่วมทีม'}: ${freshRow.last_action || 'อัปเดตบอร์ด'}`);
+        } else if (showUpToDateToast) {
+          addToast('✅ ข้อมูลบอร์ดเป็นเวอร์ชันล่าสุดแล้ว');
+        }
+
+        board.members = mapMemberRows(mRows);
+        board.activities = Array.isArray(aRows) ? aRows : [];
+      } else if (includeRelations) {
+        const mRows = await supabaseRest.rest.select('app_board_members', {
+          select: '*',
+          board_id: `eq.${board.id}`,
+          order: 'joined_at.asc'
+        });
+        board.members = mapMemberRows(mRows);
+      }
+
+      cloud.connected = true;
+      cloud.lastError = '';
+      cloud.lastSyncAt = new Date().toISOString();
+    } catch (err) {
+      cloud.lastError = err?.message || 'เชื่อมต่อ REST API ไม่สำเร็จ';
+    } finally {
+      pollInFlight = false;
+      cloud.syncing = false;
+    }
+  }
+
+  async function startActiveBoardSync() {
+    stopActiveBoardSync();
+    if (!currentUser?.isCloud || !cloud.configured || !activeBoard) {
+      cloud.connected = false;
+      return;
+    }
+
+    await loadBoardRelations(activeBoard);
+    cloud.connected = true;
+    cloud.lastError = '';
+    cloud.lastSyncAt = new Date().toISOString();
+    syncTick = 0;
+
+    syncTimer = setInterval(() => {
+      if (document.hidden || cloud.saving) return;
+      syncTick += 1;
+      pollActiveBoard({ includeRelations: syncTick % 3 === 0 });
+    }, REST_SYNC_INTERVAL_MS);
+
+    if (typeof window !== 'undefined') {
+      document.addEventListener('visibilitychange', onWindowRefocus);
+      window.addEventListener('focus', onWindowRefocus);
+      focusListenersBound = true;
+    }
+  }
+
+  async function syncNow() {
+    if (!currentUser?.isCloud || !activeBoard) return;
+    await pollActiveBoard({ force: true, includeRelations: true, showUpToDateToast: true });
+  }
+
+  async function loadCloudWorkspace() {
+    if (!cloud.configured || !currentUser?.isCloud) return;
+    try {
+      const [rows, themes] = await Promise.all([
+        supabaseRest.rest.select('app_boards', { select: '*', order: 'created_at.asc' }),
+        supabaseRest.rest.select('app_custom_themes', { select: '*', order: 'created_at.asc' }).catch(() => [])
+      ]);
 
       workspace.boards = Array.isArray(rows) ? rows.map(cloudRowToBoard) : [];
       if (workspace.boards.length > 0) {
@@ -366,7 +534,6 @@ function createAppStore() {
         workspace.activeBoardId = null;
       }
 
-      const { data: themes } = await sbClient.from('app_custom_themes').select('*').order('created_at', { ascending: true });
       workspace.customThemes = Array.isArray(themes)
         ? themes.map((t) => ({
             id: t.id,
@@ -381,114 +548,12 @@ function createAppStore() {
         : [];
 
       savePrefs();
-      if (activeBoard) await subscribeActiveCloudBoard();
+      if (activeBoard) await startActiveBoardSync();
+      else stopActiveBoardSync();
     } catch (err) {
       cloud.lastError = err?.message || 'โหลดข้อมูลไม่สำเร็จ';
       addToast('⚠️ ' + cloud.lastError);
     }
-  }
-
-  async function subscribeActiveCloudBoard() {
-    if (!sbClient || !currentUser?.isCloud || !activeBoard) return;
-    const board = activeBoard;
-
-    if (sbChannel) {
-      try { await sbClient.removeChannel(sbChannel); } catch {}
-      sbChannel = null;
-    }
-
-    cloud.connected = false;
-    cloud.onlineActors = [];
-
-    try {
-      const [mRes, aRes] = await Promise.all([
-        sbClient.from('app_board_members').select('*').eq('board_id', board.id).order('joined_at', { ascending: true }),
-        sbClient.from('app_board_activity').select('*').eq('board_id', board.id).order('created_at', { ascending: false }).limit(50)
-      ]);
-      if (Array.isArray(mRes.data)) {
-        board.members = mRes.data.map((m) => ({
-          userId: m.user_id,
-          displayName: m.display_name,
-          role: m.role,
-          roleTag: m.role_tag,
-          avatarEmoji: m.avatar_emoji || '✨',
-          avatarColor: m.avatar_color || '#007aff'
-        }));
-      }
-      if (Array.isArray(aRes.data)) board.activities = aRes.data;
-    } catch {}
-
-    sbChannel = sbClient.channel(`gb-board-${board.id}`, {
-      config: { presence: { key: CLIENT_SESSION_ID } }
-    });
-
-    sbChannel
-      .on(
-        'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'app_boards', filter: `id=eq.${board.id}` },
-        (payload) => {
-          const next = payload.new;
-          if (!next) return;
-          const nextVer = Number(next.version || 0);
-          if (nextVer <= (board.version || 0)) return;
-          board.version = nextVer;
-          board.title = next.title;
-          board.subtitle = next.subtitle || '';
-          board.icon = next.icon || '📌';
-          board.themeId = next.theme_id || board.themeId;
-          board.useMemberTabs = next.use_role_tabs !== false;
-          if (next.data) {
-            board.columns = next.data.columns || board.columns;
-            board.cards = next.data.cards || board.cards;
-          }
-          syncBodyTheme();
-          addToast(`⚡ ${next.updated_by || 'เพื่อนร่วมทีม'}: ${next.last_action || 'อัปเดตบอร์ด'}`);
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'app_board_members', filter: `board_id=eq.${board.id}` },
-        async () => {
-          const { data } = await sbClient.from('app_board_members').select('*').eq('board_id', board.id).order('joined_at', { ascending: true });
-          if (Array.isArray(data)) {
-            board.members = data.map((m) => ({
-              userId: m.user_id,
-              displayName: m.display_name,
-              role: m.role,
-              roleTag: m.role_tag,
-              avatarEmoji: m.avatar_emoji || '✨',
-              avatarColor: m.avatar_color || '#007aff'
-            }));
-          }
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'app_board_activity', filter: `board_id=eq.${board.id}` },
-        (payload) => {
-          if (payload.new) {
-            board.activities = [payload.new, ...(board.activities || [])].slice(0, 60);
-          }
-        }
-      )
-      .on('presence', { event: 'sync' }, () => {
-        const pState = sbChannel.presenceState();
-        const names = [];
-        Object.values(pState).forEach((entries) => {
-          entries.forEach((en) => { if (en?.actor) names.push(en.actor); });
-        });
-        cloud.onlineActors = Array.from(new Set(names));
-      })
-      .subscribe(async (status) => {
-        if (status === 'SUBSCRIBED') {
-          cloud.connected = true;
-          cloud.lastError = '';
-          await sbChannel.track({
-            actor: `${currentUser.avatarEmoji} ${currentUser.displayName}`,
-            onlineAt: new Date().toISOString()
-          });
-        }
-      });
   }
 
   function persistActiveBoard(actionLabel = '', localOnly = false) {
@@ -506,7 +571,7 @@ function createAppStore() {
       board.activities = [{ actor, action: actionLabel, created_at: new Date().toISOString() }, ...board.activities].slice(0, 60);
     }
 
-    if (!currentUser?.isCloud || !sbClient) {
+    if (!currentUser?.isCloud || !cloud.configured) {
       saveBoardToLocalStore(board);
       return;
     }
@@ -516,7 +581,7 @@ function createAppStore() {
     cloudPushChain = cloudPushChain.then(async () => {
       cloud.saving = true;
       try {
-        const { data, error } = await sbClient.rpc('save_app_board', {
+        const data = await supabaseRest.rest.rpc('save_app_board', {
           p_board_id: board.id,
           p_title: board.title,
           p_subtitle: board.subtitle || '',
@@ -528,10 +593,12 @@ function createAppStore() {
           p_actor: actor,
           p_action: actionLabel || 'อัปเดตบอร์ด'
         });
-        if (error) throw error;
+
         if (data?.ok) {
           board.version = Number(data.version || board.version + 1);
           cloud.lastError = '';
+          cloud.connected = true;
+          cloud.lastSyncAt = new Date().toISOString();
         } else if (data?.error === 'VERSION_CONFLICT' && data.board) {
           const fresh = cloudRowToBoard(data.board);
           Object.assign(board, fresh, { members: board.members, activities: board.activities });
@@ -542,7 +609,7 @@ function createAppStore() {
         }
       } catch (err) {
         cloud.lastError = err?.message || 'ซิงค์ไม่สำเร็จ';
-        addToast('⚠️ บันทึกขึ้น Cloud ไม่สำเร็จ');
+        addToast('⚠️ บันทึกผ่าน REST API ไม่สำเร็จ');
       } finally {
         cloud.saving = false;
       }
@@ -554,7 +621,7 @@ function createAppStore() {
   // =========================================================================
   async function enterWorkspace(user) {
     currentUser = user;
-    if (user.isCloud && sbClient) {
+    if (user.isCloud && cloud.configured) {
       await loadCloudWorkspace();
     } else {
       loadLocalDataForUser(user);
@@ -578,10 +645,9 @@ function createAppStore() {
   }
 
   async function login(email, password) {
-    if (cloud.configured && sbClient) {
-      const { data, error } = await sbClient.auth.signInWithPassword({ email, password });
-      if (error) throw new Error(error.message);
-      const user = await hydrateSupabaseProfile(data.user);
+    if (cloud.configured) {
+      const { user: authUser } = await supabaseRest.auth.signInWithPassword(email, password);
+      const user = await hydrateSupabaseProfile(authUser);
       await enterWorkspace(user);
       addToast(`ยินดีต้อนรับกลับ ${user.avatarEmoji} ${user.displayName}`);
       return;
@@ -608,24 +674,27 @@ function createAppStore() {
   }
 
   async function register({ displayName, email, password, roleTag, avatarEmoji, avatarColor }) {
-    if (cloud.configured && sbClient) {
-      const { data, error } = await sbClient.auth.signUp({
+    if (cloud.configured) {
+      const { user: authUser, session } = await supabaseRest.auth.signUp({
         email,
         password,
-        options: { data: { display_name: displayName, role_tag: roleTag, avatar_emoji: avatarEmoji, avatar_color: avatarColor } }
+        data: { display_name: displayName, role_tag: roleTag, avatar_emoji: avatarEmoji, avatar_color: avatarColor }
       });
-      if (error) throw new Error(error.message);
-      if (!data.session) {
+      if (!session) {
         throw new Error('สมัครสำเร็จ! กรุณายืนยันอีเมลในกล่องจดหมายของคุณ แล้วกลับมาเข้าสู่ระบบ');
       }
-      await sbClient.from('profiles').upsert({
-        id: data.user.id,
-        display_name: displayName,
-        role_tag: roleTag,
-        avatar_emoji: avatarEmoji,
-        avatar_color: avatarColor
-      });
-      const user = await hydrateSupabaseProfile(data.user);
+      await supabaseRest.rest.upsert(
+        'profiles',
+        {
+          id: authUser.id,
+          display_name: displayName,
+          role_tag: roleTag,
+          avatar_emoji: avatarEmoji,
+          avatar_color: avatarColor
+        },
+        'id'
+      );
+      const user = await hydrateSupabaseProfile(authUser);
       await enterWorkspace(user);
       addToast(`สร้างบัญชีสำเร็จ! ยินดีต้อนรับ ${avatarEmoji} ${displayName}`);
       return;
@@ -660,17 +729,26 @@ function createAppStore() {
     currentUser.avatarEmoji = avatarEmoji;
     currentUser.avatarColor = avatarColor;
 
-    if (currentUser.isCloud && sbClient) {
-      await sbClient.from('profiles').upsert({
-        id: currentUser.id,
-        display_name: displayName,
-        role_tag: roleTag,
-        avatar_emoji: avatarEmoji,
-        avatar_color: avatarColor
-      });
-      await sbClient.auth.updateUser({
-        data: { display_name: displayName, role_tag: roleTag, avatar_emoji: avatarEmoji, avatar_color: avatarColor }
-      });
+    if (currentUser.isCloud && cloud.configured) {
+      await Promise.all([
+        supabaseRest.rest.upsert(
+          'profiles',
+          {
+            id: currentUser.id,
+            display_name: displayName,
+            role_tag: roleTag,
+            avatar_emoji: avatarEmoji,
+            avatar_color: avatarColor
+          },
+          'id'
+        ),
+        supabaseRest.auth.updateUser({
+          display_name: displayName,
+          role_tag: roleTag,
+          avatar_emoji: avatarEmoji,
+          avatar_color: avatarColor
+        })
+      ]);
     } else {
       const users = readJson(LOCAL_USERS_KEY, []);
       const u = users.find((x) => x.id === currentUser.id);
@@ -700,12 +778,9 @@ function createAppStore() {
   }
 
   async function logout() {
-    if (sbChannel && sbClient) {
-      try { await sbClient.removeChannel(sbChannel); } catch {}
-      sbChannel = null;
-    }
-    if (currentUser?.isCloud && sbClient) {
-      try { await sbClient.auth.signOut(); } catch {}
+    stopActiveBoardSync();
+    if (currentUser?.isCloud && cloud.configured) {
+      await supabaseRest.auth.signOut();
     }
     localStorage.removeItem(LOCAL_SESSION_KEY);
     currentUser = null;
@@ -713,7 +788,7 @@ function createAppStore() {
     workspace.activeBoardId = null;
     workspace.customThemes = [];
     cloud.connected = false;
-    cloud.onlineActors = [];
+    cloud.lastSyncAt = '';
     syncBodyTheme();
     addToast('ออกจากระบบเรียบร้อยแล้ว');
   }
@@ -730,7 +805,7 @@ function createAppStore() {
     filters.color = 'all';
     mobileSidebarOpen = false;
     savePrefs();
-    if (currentUser?.isCloud) await subscribeActiveCloudBoard();
+    if (currentUser?.isCloud) await startActiveBoardSync();
     syncBodyTheme();
   }
 
@@ -764,23 +839,28 @@ function createAppStore() {
       }]
     };
 
-    if (currentUser.isCloud && sbClient) {
-      const { data, error } = await sbClient.rpc('create_app_board', {
-        p_id: newBoard.id,
-        p_title: newBoard.title,
-        p_subtitle: newBoard.subtitle,
-        p_icon: newBoard.icon,
-        p_invite_code: newBoard.inviteCode,
-        p_theme_id: newBoard.themeId,
-        p_use_role_tabs: newBoard.useMemberTabs,
-        p_data: { columns: newBoard.columns, cards: newBoard.cards },
-        p_display_name: currentUser.displayName,
-        p_avatar_emoji: currentUser.avatarEmoji,
-        p_role_tag: currentUser.roleTag,
-        p_avatar_color: currentUser.avatarColor
-      });
-      if (error || !data?.ok) {
-        addToast('⚠️ สร้างบอร์ดไม่สำเร็จ: ' + (error?.message || data?.error || ''));
+    if (currentUser.isCloud && cloud.configured) {
+      try {
+        const data = await supabaseRest.rest.rpc('create_app_board', {
+          p_id: newBoard.id,
+          p_title: newBoard.title,
+          p_subtitle: newBoard.subtitle,
+          p_icon: newBoard.icon,
+          p_invite_code: newBoard.inviteCode,
+          p_theme_id: newBoard.themeId,
+          p_use_role_tabs: newBoard.useMemberTabs,
+          p_data: { columns: newBoard.columns, cards: newBoard.cards },
+          p_display_name: currentUser.displayName,
+          p_avatar_emoji: currentUser.avatarEmoji,
+          p_role_tag: currentUser.roleTag,
+          p_avatar_color: currentUser.avatarColor
+        });
+        if (!data?.ok) {
+          addToast('⚠️ สร้างบอร์ดไม่สำเร็จ: ' + (data?.error || ''));
+          return;
+        }
+      } catch (err) {
+        addToast('⚠️ สร้างบอร์ดไม่สำเร็จ: ' + (err?.message || ''));
         return;
       }
     } else {
@@ -808,8 +888,8 @@ function createAppStore() {
   async function deleteBoard(boardId) {
     const target = workspace.boards.find((b) => b.id === boardId);
     if (!target) return;
-    if (currentUser?.isCloud && sbClient) {
-      await sbClient.from('app_boards').delete().eq('id', boardId);
+    if (currentUser?.isCloud && cloud.configured) {
+      await supabaseRest.rest.delete('app_boards', { id: `eq.${boardId}` });
     } else {
       removeBoardFromLocalStore(boardId);
     }
@@ -817,6 +897,7 @@ function createAppStore() {
     if (workspace.boards.length > 0) {
       await selectBoard(workspace.boards[0].id);
     } else {
+      stopActiveBoardSync();
       workspace.activeBoardId = null;
       savePrefs();
       syncBodyTheme();
@@ -829,15 +910,15 @@ function createAppStore() {
     if (!clean) throw new Error('กรุณาใส่รหัสเชิญ');
     if (!currentUser) throw new Error('กรุณาเข้าสู่ระบบก่อน');
 
-    if (currentUser.isCloud && sbClient) {
-      const { data, error } = await sbClient.rpc('join_board_by_code', {
+    if (currentUser.isCloud && cloud.configured) {
+      const data = await supabaseRest.rest.rpc('join_board_by_code', {
         p_invite_code: clean,
         p_display_name: currentUser.displayName,
         p_avatar_emoji: currentUser.avatarEmoji,
         p_role_tag: currentUser.roleTag,
         p_avatar_color: currentUser.avatarColor
       });
-      if (error || !data?.ok) throw new Error('ไม่พบบอร์ดที่ตรงกับรหัสเชิญนี้');
+      if (!data?.ok) throw new Error('ไม่พบบอร์ดที่ตรงกับรหัสเชิญนี้');
       await loadCloudWorkspace();
       await selectBoard(data.board_id);
       addToast(`เข้าร่วมบอร์ด "${data.title}" เรียบร้อย! 🎉`);
@@ -868,13 +949,18 @@ function createAppStore() {
   async function changeMemberRole(targetUserId, newRole) {
     const board = activeBoard;
     if (!board || currentUserBoardRole !== 'owner') return;
-    if (currentUser?.isCloud && sbClient) {
-      const { data, error } = await sbClient.rpc('update_board_member_role', {
-        p_board_id: board.id,
-        p_target_user_id: targetUserId,
-        p_new_role: newRole
-      });
-      if (error || !data?.ok) {
+    if (currentUser?.isCloud && cloud.configured) {
+      try {
+        const data = await supabaseRest.rest.rpc('update_board_member_role', {
+          p_board_id: board.id,
+          p_target_user_id: targetUserId,
+          p_new_role: newRole
+        });
+        if (!data?.ok) {
+          addToast('⚠️ เปลี่ยนสิทธิ์สมาชิกไม่สำเร็จ');
+          return;
+        }
+      } catch {
         addToast('⚠️ เปลี่ยนสิทธิ์สมาชิกไม่สำเร็จ');
         return;
       }
@@ -891,8 +977,11 @@ function createAppStore() {
     const isSelf = targetUserId === currentUser?.id;
     if (!isSelf && currentUserBoardRole !== 'owner') return;
 
-    if (currentUser?.isCloud && sbClient) {
-      await sbClient.from('app_board_members').delete().eq('board_id', board.id).eq('user_id', targetUserId);
+    if (currentUser?.isCloud && cloud.configured) {
+      await supabaseRest.rest.delete('app_board_members', {
+        board_id: `eq.${board.id}`,
+        user_id: `eq.${targetUserId}`
+      });
     }
     board.members = (board.members || []).filter((m) => m.userId !== targetUserId);
     if (!currentUser?.isCloud) saveBoardToLocalStore(board);
@@ -902,6 +991,8 @@ function createAppStore() {
       workspace.activeBoardId = workspace.boards[0]?.id || null;
       ui.membersModalOpen = false;
       savePrefs();
+      if (activeBoard && currentUser?.isCloud) await startActiveBoardSync();
+      else stopActiveBoardSync();
       syncBodyTheme();
       addToast(`ออกจากบอร์ด "${board.title}" แล้ว`);
     } else {
@@ -1057,15 +1148,19 @@ function createAppStore() {
     workspace.customThemes = [...(workspace.customThemes || []), newTheme];
     if (activeBoard && canEditActiveBoard) activeBoard.themeId = newTheme.id;
 
-    if (currentUser.isCloud && sbClient) {
-      await sbClient.from('app_custom_themes').upsert({
-        id: newTheme.id,
-        owner_id: currentUser.id,
-        owner_name: currentUser.displayName,
-        name: newTheme.name,
-        config: newTheme.config,
-        is_shared: newTheme.isShared
-      });
+    if (currentUser.isCloud && cloud.configured) {
+      await supabaseRest.rest.upsert(
+        'app_custom_themes',
+        {
+          id: newTheme.id,
+          owner_id: currentUser.id,
+          owner_name: currentUser.displayName,
+          name: newTheme.name,
+          config: newTheme.config,
+          is_shared: newTheme.isShared
+        },
+        'id'
+      );
     } else {
       const all = readJson(LOCAL_THEMES_KEY, []);
       all.push(newTheme);
@@ -1082,8 +1177,8 @@ function createAppStore() {
   async function deleteCustomTheme(themeId) {
     workspace.customThemes = (workspace.customThemes || []).filter((t) => t.id !== themeId);
     workspace.boards.forEach((b) => { if (b.themeId === themeId) b.themeId = 'liquid-aurora'; });
-    if (currentUser?.isCloud && sbClient) {
-      await sbClient.from('app_custom_themes').delete().eq('id', themeId);
+    if (currentUser?.isCloud && cloud.configured) {
+      await supabaseRest.rest.delete('app_custom_themes', { id: `eq.${themeId}` });
     } else {
       const all = readJson(LOCAL_THEMES_KEY, []).filter((t) => t.id !== themeId);
       writeJson(LOCAL_THEMES_KEY, all);
@@ -1120,11 +1215,11 @@ function createAppStore() {
 
     initCloudClient();
 
-    if (cloud.configured && sbClient) {
+    if (cloud.configured) {
       try {
-        const { data } = await sbClient.auth.getSession();
-        if (data?.session?.user) {
-          const user = await hydrateSupabaseProfile(data.session.user);
+        const session = await supabaseRest.auth.getSession();
+        if (session?.user) {
+          const user = await hydrateSupabaseProfile(session.user);
           await enterWorkspace(user);
           ready = true;
           return;
@@ -1167,6 +1262,7 @@ function createAppStore() {
     get hasActiveFilters() { return hasActiveFilters; },
 
     bootstrap,
+    syncNow,
     addToast,
     savePrefs,
     persistActiveBoard,
