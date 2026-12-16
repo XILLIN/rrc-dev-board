@@ -58,7 +58,7 @@
       <span>📌</span> กำลังโหลด GlassBoard...
     </div>
   </div>
-{:else if !store.currentUser}
+{:else if !store.currentUser || store.authRecoveryMode}
   <AuthScreen />
 {:else}
   <div

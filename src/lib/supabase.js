@@ -1,10 +1,10 @@
 // ============================================================================
 // Pure Supabase REST API Client (Zero SDK — native fetch only)
 // Endpoints:
-//   - Auth (GoTrue):   /auth/v1/token, /auth/v1/signup, /auth/v1/user, /auth/v1/logout
+//   - Auth (GoTrue):      /auth/v1/{token,signup,resend,recover,user,logout}
 //   - Tables (PostgREST): /rest/v1/<table>
 //   - RPC (PostgREST):    /rest/v1/rpc/<function>
-// Supports both legacy anon JWT (eyJ...) and new publishable keys (sb_publishable_...)
+// Supports both legacy anon JWT (eyJ...) and publishable keys (sb_publishable_...)
 // ============================================================================
 
 function cleanEnvValue(raw) {
@@ -22,6 +22,11 @@ const SESSION_STORAGE_KEY = 'glassboard_sb_session_v1';
 
 export function isSupabaseConfigured() {
   return Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+}
+
+export function getAppRedirectUrl() {
+  if (typeof window === 'undefined') return '';
+  return `${window.location.origin}${window.location.pathname}`;
 }
 
 function readStoredSession() {
@@ -51,18 +56,57 @@ function normalizeSession(payload) {
   };
 }
 
-function extractErrorMessage(res, data) {
-  if (data && typeof data === 'object') {
-    return (
-      data.msg ||
-      data.error_description ||
-      data.message ||
-      data.details ||
-      data.error ||
-      `HTTP ${res.status}`
-    );
+function translateAuthError(rawMsg, errorCode = '') {
+  const msg = String(rawMsg || '');
+  const lower = msg.toLowerCase();
+  const code = String(errorCode || '').toLowerCase();
+
+  if (code === 'email_not_confirmed' || lower.includes('email not confirmed')) {
+    return {
+      code: 'email_not_confirmed',
+      message: 'อีเมลนี้ยังไม่ได้ยืนยัน กรุณาเช็กกล่องจดหมาย (หรือโฟลเดอร์ Spam) แล้วกดลิงก์ยืนยัน'
+    };
   }
-  return typeof data === 'string' && data.trim() ? data.trim() : `HTTP ${res.status}`;
+  if (code === 'invalid_credentials' || lower.includes('invalid login credentials')) {
+    return { code: 'invalid_credentials', message: 'อีเมลหรือรหัสผ่านไม่ถูกต้อง' };
+  }
+  if (code === 'user_already_exists' || lower.includes('already registered') || lower.includes('already exists')) {
+    return { code: 'user_already_exists', message: 'อีเมลนี้ถูกสมัครใช้งานไว้แล้ว กรุณาเข้าสู่ระบบ' };
+  }
+  if (code === 'over_email_send_rate_limit' || lower.includes('rate limit') || lower.includes('security purposes')) {
+    return { code: 'rate_limit', message: 'ส่งคำขอบ่อยเกินไป กรุณารอสักครู่ (ประมาณ 1 นาที) แล้วลองใหม่' };
+  }
+  if (code === 'weak_password' || lower.includes('at least 6 characters')) {
+    return { code: 'weak_password', message: 'รหัสผ่านต้องมีความยาวอย่างน้อย 6 ตัวอักษร' };
+  }
+  if (code === 'same_password' || lower.includes('different from the old password')) {
+    return { code: 'same_password', message: 'รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสผ่านเดิม' };
+  }
+  if (code === 'otp_expired' || lower.includes('expired') || lower.includes('invalid link')) {
+    return { code: 'otp_expired', message: 'ลิงก์ยืนยันหรือรีเซ็ตรหัสผ่านหมดอายุแล้ว กรุณาขอส่งลิงก์ใหม่' };
+  }
+  if (lower.includes('invalid email') || lower.includes('unable to validate email')) {
+    return { code: 'invalid_email', message: 'รูปแบบอีเมลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง' };
+  }
+  if (lower.includes('signup is disabled')) {
+    return { code: 'signup_disabled', message: 'ระบบปิดการสมัครสมาชิกชั่วคราว' };
+  }
+  return { code: code || 'auth_error', message: msg || 'เกิดข้อผิดพลาดในการยืนยันตัวตน' };
+}
+
+function createAuthError(res, data) {
+  const raw =
+    data && typeof data === 'object'
+      ? data.msg || data.error_description || data.message || data.details || data.error || `HTTP ${res.status}`
+      : typeof data === 'string' && data.trim()
+        ? data.trim()
+        : `HTTP ${res.status}`;
+  const rawCode = data && typeof data === 'object' ? data.error_code || data.code || '' : '';
+  const translated = translateAuthError(raw, rawCode);
+  const err = new Error(translated.message);
+  err.code = translated.code;
+  err.status = res.status;
+  return err;
 }
 
 async function parseResponseBody(res) {
@@ -159,7 +203,7 @@ async function authedFetch(path, options = {}, retryOn401 = true) {
 
   const data = await parseResponseBody(res);
   if (!res.ok) {
-    throw new Error(extractErrorMessage(res, data));
+    throw createAuthError(res, data);
   }
   return data;
 }
@@ -170,6 +214,46 @@ export const supabaseRest = {
   },
 
   auth: {
+    // Handle email confirmation / password recovery redirects (#access_token=... or ?error=...)
+    consumeUrlCallback() {
+      if (typeof window === 'undefined') return null;
+
+      const hashRaw = window.location.hash.replace(/^#/, '');
+      const hashParams = new URLSearchParams(hashRaw);
+      const searchParams = new URLSearchParams(window.location.search);
+
+      const errCode = hashParams.get('error_code') || searchParams.get('error_code') || hashParams.get('error') || searchParams.get('error');
+      const errDesc = hashParams.get('error_description') || searchParams.get('error_description');
+      if (errCode || errDesc) {
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.hash = '';
+        cleanUrl.searchParams.delete('error');
+        cleanUrl.searchParams.delete('error_code');
+        cleanUrl.searchParams.delete('error_description');
+        window.history.replaceState({}, '', cleanUrl.toString());
+        return { error: translateAuthError(errDesc || errCode, errCode).message };
+      }
+
+      const accessToken = hashParams.get('access_token');
+      if (accessToken) {
+        const session = normalizeSession({
+          access_token: accessToken,
+          refresh_token: hashParams.get('refresh_token') || '',
+          expires_in: Number(hashParams.get('expires_in') || 3600),
+          expires_at: Number(hashParams.get('expires_at') || 0) || undefined
+        });
+        const type = hashParams.get('type') || 'signup';
+        if (session) writeStoredSession(session);
+
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.hash = '';
+        window.history.replaceState({}, '', cleanUrl.toString());
+        return { type, session };
+      }
+
+      return null;
+    },
+
     async signInWithPassword(email, password) {
       const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
         method: 'POST',
@@ -177,30 +261,64 @@ export const supabaseRest = {
         body: JSON.stringify({ email, password })
       });
       const data = await parseResponseBody(res);
-      if (!res.ok) throw new Error(extractErrorMessage(res, data));
+      if (!res.ok) throw createAuthError(res, data);
       const session = normalizeSession(data);
       writeStoredSession(session);
       return { user: session?.user || data.user, session };
     },
 
-    async signUp({ email, password, data: metadata = {} }) {
-      const res = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
+    async signUp({ email, password, data: metadata = {}, redirectTo = getAppRedirectUrl() }) {
+      const qs = redirectTo ? `?redirect_to=${encodeURIComponent(redirectTo)}` : '';
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/signup${qs}`, {
         method: 'POST',
         headers: buildHeaders('', { 'Content-Type': 'application/json' }),
         body: JSON.stringify({ email, password, data: metadata })
       });
       const data = await parseResponseBody(res);
-      if (!res.ok) throw new Error(extractErrorMessage(res, data));
+      if (!res.ok) throw createAuthError(res, data);
+
+      const user = data?.user || data;
       const session = normalizeSession(data);
+
+      // GoTrue returns HTTP 200 with identities: [] when email already exists & confirm email is enabled
+      if (!session && Array.isArray(user?.identities) && user.identities.length === 0) {
+        const err = new Error('อีเมลนี้ถูกสมัครใช้งานไว้แล้ว กรุณาเข้าสู่ระบบ');
+        err.code = 'user_already_exists';
+        throw err;
+      }
+
       if (session) writeStoredSession(session);
-      return { user: session?.user || data.user || data, session };
+      return { user, session };
+    },
+
+    async resendConfirmation(email, redirectTo = getAppRedirectUrl()) {
+      const qs = redirectTo ? `?redirect_to=${encodeURIComponent(redirectTo)}` : '';
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/resend${qs}`, {
+        method: 'POST',
+        headers: buildHeaders('', { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ type: 'signup', email })
+      });
+      const data = await parseResponseBody(res);
+      if (!res.ok) throw createAuthError(res, data);
+      return data;
+    },
+
+    async resetPasswordForEmail(email, redirectTo = getAppRedirectUrl()) {
+      const qs = redirectTo ? `?redirect_to=${encodeURIComponent(redirectTo)}` : '';
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/recover${qs}`, {
+        method: 'POST',
+        headers: buildHeaders('', { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ email })
+      });
+      const data = await parseResponseBody(res);
+      if (!res.ok) throw createAuthError(res, data);
+      return data;
     },
 
     async getSession() {
       const session = await refreshSessionToken(false);
       if (!session?.access_token) return null;
 
-      // Verify & refresh user metadata via GET /auth/v1/user
       try {
         const user = await authedFetch('/auth/v1/user', { method: 'GET' });
         if (user?.id) {
@@ -215,11 +333,15 @@ export const supabaseRest = {
       return session;
     },
 
-    async updateUser(metadata) {
+    async updateUser({ data: metadata, password } = {}) {
+      const body = {};
+      if (metadata !== undefined) body.data = metadata;
+      if (password !== undefined) body.password = password;
+
       const user = await authedFetch('/auth/v1/user', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ data: metadata })
+        body: JSON.stringify(body)
       });
       const current = readStoredSession();
       if (current && user?.id) {
@@ -262,6 +384,17 @@ export const supabaseRest = {
         headers: {
           'Content-Type': 'application/json',
           Prefer: 'resolution=merge-duplicates,return=representation'
+        },
+        body: JSON.stringify(payload)
+      });
+    },
+
+    async patch(table, params = {}, payload = {}) {
+      return authedFetch(`/rest/v1/${table}${buildQuery(params)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal'
         },
         body: JSON.stringify(payload)
       });

@@ -121,6 +121,8 @@ function createAppStore() {
   let currentUser = $state(null);
   let ready = $state(false);
   let pendingInviteCode = $state('');
+  let authRecoveryMode = $state(false);
+  let authNotice = $state('');
 
   const savedPrefs = readJson(LOCAL_PREFS_KEY, {});
   let workspace = $state({
@@ -701,7 +703,7 @@ function createAppStore() {
         data: { display_name: displayName, role_tag: roleTag, avatar_emoji: avatarEmoji, avatar_color: avatarColor }
       });
       if (!session) {
-        throw new Error('สมัครสำเร็จ! กรุณายืนยันอีเมลในกล่องจดหมายของคุณ แล้วกลับมาเข้าสู่ระบบ');
+        return { needsEmailConfirmation: true, email };
       }
       await supabaseRest.rest.upsert(
         'profiles',
@@ -717,7 +719,7 @@ function createAppStore() {
       const user = await hydrateSupabaseProfile(authUser);
       await enterWorkspace(user);
       addToast(`สร้างบัญชีสำเร็จ! ยินดีต้อนรับ ${avatarEmoji} ${displayName}`);
-      return;
+      return { needsEmailConfirmation: false, email };
     }
 
     const users = readJson(LOCAL_USERS_KEY, []);
@@ -740,6 +742,37 @@ function createAppStore() {
     writeJson(LOCAL_SESSION_KEY, sessionUser);
     await enterWorkspace(sessionUser);
     addToast(`สร้างบัญชีสำเร็จ! ยินดีต้อนรับ ${avatarEmoji} ${displayName}`);
+    return { needsEmailConfirmation: false, email };
+  }
+
+  async function resendConfirmationEmail(email) {
+    if (!cloud.configured) return;
+    await supabaseRest.auth.resendConfirmation(email);
+    addToast('ส่งอีเมลยืนยันใหม่เรียบร้อยแล้ว 📧');
+  }
+
+  async function requestPasswordReset(email) {
+    if (!cloud.configured) {
+      throw new Error('โหมด Local ไม่รองรับการส่งอีเมลรีเซ็ตรหัสผ่าน');
+    }
+    await supabaseRest.auth.resetPasswordForEmail(email);
+  }
+
+  async function completePasswordReset(newPassword) {
+    if (!cloud.configured) return;
+    await supabaseRest.auth.updateUser({ password: newPassword });
+    authRecoveryMode = false;
+    const session = await supabaseRest.auth.getSession();
+    if (session?.user) {
+      const user = await hydrateSupabaseProfile(session.user);
+      await enterWorkspace(user);
+    }
+    addToast('ตั้งรหัสผ่านใหม่เรียบร้อยแล้ว 🔐');
+  }
+
+  async function cancelPasswordReset() {
+    authRecoveryMode = false;
+    await supabaseRest.auth.signOut();
   }
 
   async function updateProfile({ displayName, roleTag, avatarEmoji, avatarColor }) {
@@ -763,10 +796,12 @@ function createAppStore() {
           'id'
         ),
         supabaseRest.auth.updateUser({
-          display_name: displayName,
-          role_tag: roleTag,
-          avatar_emoji: avatarEmoji,
-          avatar_color: avatarColor
+          data: {
+            display_name: displayName,
+            role_tag: roleTag,
+            avatar_emoji: avatarEmoji,
+            avatar_color: avatarColor
+          }
         })
       ]);
     } else {
@@ -1236,11 +1271,27 @@ function createAppStore() {
     initCloudClient();
 
     if (cloud.configured) {
+      // Clear any leftover local session from before cloud env was configured
+      localStorage.removeItem(LOCAL_SESSION_KEY);
+
+      const cb = supabaseRest.auth.consumeUrlCallback();
+      if (cb?.error) {
+        authNotice = cb.error;
+      } else if (cb?.type === 'recovery' && cb.session) {
+        authRecoveryMode = true;
+        syncBodyTheme();
+        ready = true;
+        return;
+      }
+
       try {
         const session = await supabaseRest.auth.getSession();
         if (session?.user) {
           const user = await hydrateSupabaseProfile(session.user);
           await enterWorkspace(user);
+          if (cb?.type === 'signup') {
+            addToast(`ยืนยันอีเมลสำเร็จ! ยินดีต้อนรับ ${user.avatarEmoji} ${user.displayName} 🎉`);
+          }
           ready = true;
           return;
         }
@@ -1263,6 +1314,9 @@ function createAppStore() {
     get currentUser() { return currentUser; },
     get ready() { return ready; },
     get pendingInviteCode() { return pendingInviteCode; },
+    get authRecoveryMode() { return authRecoveryMode; },
+    get authNotice() { return authNotice; },
+    clearAuthNotice: () => { authNotice = ''; },
     get workspace() { return workspace; },
     get activeBoard() { return activeBoard; },
     get activeBoardMembers() { return activeBoardMembers; },
@@ -1297,6 +1351,10 @@ function createAppStore() {
 
     login,
     register,
+    resendConfirmationEmail,
+    requestPasswordReset,
+    completePasswordReset,
+    cancelPasswordReset,
     updateProfile,
     logout,
 

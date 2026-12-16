@@ -297,7 +297,49 @@ body[data-tone="dark"] .orb { opacity: 0.28; }
   box-shadow: inset 0 1px 0 var(--glass-rim), 0 3px 10px rgba(0, 0, 0, 0.08);
 }
 
-.auth-error { padding: 9px 12px; border-radius: 12px; background: rgba(239, 68, 68, 0.14); color: #dc2626; font-size: 0.81rem; font-weight: 600; }
+.auth-error { padding: 10px 13px; border-radius: 13px; background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.28); color: #dc2626; font-size: 0.81rem; font-weight: 600; line-height: 1.45; }
+.auth-success { padding: 10px 13px; border-radius: 13px; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.34); color: #047857; font-size: 0.81rem; font-weight: 600; line-height: 1.48; }
+body[data-tone="dark"] .auth-success { color: #6ee7b7; }
+.auth-resend-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--border-soft);
+  font-size: 0.77rem;
+  color: var(--text-muted);
+}
+.auth-section-title { font-size: 1rem; font-weight: 700; color: var(--text-main); }
+.label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.password-input-wrap { position: relative; display: flex; align-items: center; }
+.password-input-wrap input { padding-right: 38px !important; }
+.pass-toggle-btn {
+  position: absolute;
+  right: 8px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-size: 0.92rem;
+  padding: 4px;
+  opacity: 0.72;
+  line-height: 1;
+}
+.pass-toggle-btn:hover { opacity: 1; }
+.auth-mode-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-soft);
+  font-size: 0.73rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.auth-mode-dot { width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; }
+.auth-mode-dot.online { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22); }
 .auth-form { display: flex; flex-direction: column; gap: 12px; }
 
 .avatar-preset-row {
