@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  const STORAGE_KEY = "rrc_postit_board_v1";
+  const STORAGE_KEY = "rrc_postit_board_v2";
   const NOTE_COLORS = [
     { id: "yellow", label: "เหลือง" },
     { id: "pink", label: "ชมพู" },
@@ -53,6 +53,7 @@
     searchInput: document.getElementById("searchInput"),
     categoryFilters: document.getElementById("categoryFilters"),
     colorFilters: document.getElementById("colorFilters"),
+    compactToggleBtn: document.getElementById("compactToggleBtn"),
     clearFiltersBtn: document.getElementById("clearFiltersBtn"),
     boardColumns: document.getElementById("boardColumns"),
 
@@ -242,6 +243,15 @@
     });
   }
 
+  function applyCompactMode(enabled) {
+    state.compactMode = !!enabled;
+    els.body.classList.toggle("compact-mode", state.compactMode);
+    if (els.compactToggleBtn) {
+      els.compactToggleBtn.classList.toggle("active", state.compactMode);
+      els.compactToggleBtn.textContent = state.compactMode ? "📌 แบบเต็ม" : "📋 แบบย่อ";
+    }
+  }
+
   function renderHeader() {
     if (document.activeElement !== els.boardTitle) {
       els.boardTitle.textContent = state.boardTitle || "Dev Board";
@@ -277,7 +287,21 @@
     els.clearFiltersBtn.classList.toggle("hidden", !hasActiveFilters());
 
     // Datalist for modal category input
-    const defaultCats = ["Core", "UI / HUD", "Menu", "System", "Vehicle", "Combat", "Phone", "Cloth / Skin", "Zone", "Map"];
+    const defaultCats = [
+      "ALL_StartUp",
+      "ESX_Server_Core",
+      "PZ_Dynamic_Core",
+      "PZ_Menu",
+      "PZ_System",
+      "PZ_Cloth",
+      "RRC_Zone",
+      "RRC_Model",
+      "RRC_Map",
+      "Syntax_Combat",
+      "Syntax_Phone",
+      "Syntex_System",
+      "Syntex_Vehicle_Core"
+    ];
     const merged = Array.from(new Set([...defaultCats, ...categories]));
     els.categoryDatalist.innerHTML = merged.map((c) => `<option value="${escapeHtml(c)}"></option>`).join("");
   }
@@ -451,6 +475,7 @@
 
   function renderAll() {
     applyTheme(state.theme);
+    applyCompactMode(state.compactMode);
     renderHeader();
     renderFilters();
     renderBoard();
@@ -890,6 +915,13 @@
       renderFilters();
       renderBoard();
     });
+
+    if (els.compactToggleBtn) {
+      els.compactToggleBtn.addEventListener("click", () => {
+        applyCompactMode(!state.compactMode);
+        saveState();
+      });
+    }
 
     // Delegated Board Clicks
     els.boardColumns.addEventListener("click", (e) => {

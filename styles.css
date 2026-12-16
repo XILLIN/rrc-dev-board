@@ -916,13 +916,64 @@ body[data-theme="cork"] .filter-chip.active {
 .card-desc {
   margin: 0 0 9px;
   font-size: 0.81rem;
-  line-height: 1.48;
+  line-height: 1.5;
   color: var(--note-ink-muted);
+  white-space: pre-line;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
   word-break: break-word;
+}
+
+/* Compact Mode */
+.btn-compact {
+  padding: 5px 10px;
+  font-size: 0.76rem;
+  border-radius: 999px;
+}
+
+.btn-compact.active {
+  background: var(--accent-primary);
+  color: #ffffff;
+}
+
+body.compact-mode .column-cards {
+  gap: 10px;
+}
+
+body.compact-mode .postit-card {
+  padding: 11px 13px 10px;
+  transform: none;
+}
+
+body.compact-mode .postit-card::before {
+  width: 44px;
+  height: 10px;
+  top: -5px;
+}
+
+body.compact-mode .postit-card.pinned::before {
+  width: 13px;
+  height: 13px;
+  top: -6px;
+}
+
+body.compact-mode .card-desc {
+  display: none;
+}
+
+body.compact-mode .card-title {
+  font-size: 0.92rem;
+  margin-bottom: 5px;
+}
+
+body.compact-mode .card-resource {
+  margin-bottom: 6px;
+}
+
+body.compact-mode .card-checklist {
+  margin-bottom: 6px;
 }
 
 .card-resource {
@@ -1212,7 +1263,7 @@ body[data-theme="cork"] .filter-chip.active {
 .postit-modal {
   position: relative;
   width: 100%;
-  max-width: 620px;
+  max-width: 720px;
   border-radius: 6px 6px 26px 6px;
   padding: 22px 24px 20px;
   color: var(--note-ink);
@@ -1321,6 +1372,7 @@ body[data-theme="cork"] .filter-chip.active {
   border-radius: 9px;
   padding: 8px 11px;
   font-size: 0.87rem;
+  line-height: 1.55;
   outline: none;
   transition: border-color 0.14s ease, background 0.14s ease;
 }
