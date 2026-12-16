@@ -20,7 +20,8 @@
       <div class="brand-text">
         <div class="brand-title-row">
           <h1 id="boardTitle" class="board-title" contenteditable="true" spellcheck="false" title="คลิกเพื่อแก้ชื่อบอร์ด">Reruncommu Dev Board</h1>
-          <span id="saveStatus" class="save-badge" title="ข้อมูลบันทึกอัตโนมัติในเบราว์เซอร์">● บันทึกแล้ว</span>
+          <button type="button" id="saveStatus" class="save-badge sync-pill" title="คลิกเพื่อตั้งค่าการซิงค์ทีม (Supabase Realtime) และเลือกตัวตน">● บันทึกในเครื่อง</button>
+          <span id="presencePill" class="presence-pill hidden" title="สมาชิกที่กำลังเปิดบอร์ดนี้พร้อมกัน"></span>
         </div>
         <p id="boardSubtitle" class="board-subtitle">แยกบอร์ดตามหน้าที่: Por (UX/UI) · Syn (Backend/SQL/Perf) · Moomin (3D Asset &amp; Model)</p>
       </div>
@@ -49,11 +50,17 @@
         <span>＋</span> แปะ Post-it
       </button>
 
+      <button id="openActivityBtn" class="btn btn-ghost" title="ดูประวัติการแก้ไขล่าสุดของทีม">
+        📜 ประวัติ
+      </button>
+
       <div class="dropdown" id="toolsDropdown">
         <button id="toolsMenuBtn" class="btn btn-ghost" aria-haspopup="true" aria-expanded="false" title="จัดการข้อมูลบอร์ด">
           ⚙️ จัดการ
         </button>
         <div class="dropdown-menu" id="toolsMenu" role="menu">
+          <button class="dropdown-item" id="openSyncModalBtn" role="menuitem">☁️ ซิงค์ทีม (Supabase Realtime)</button>
+          <div class="dropdown-divider"></div>
           <button class="dropdown-item" id="exportJsonBtn" role="menuitem">💾 ส่งออกเป็นไฟล์ JSON</button>
           <button class="dropdown-item" id="importJsonBtn" role="menuitem">📂 นำเข้าไฟล์ JSON</button>
           <div class="dropdown-divider"></div>
@@ -308,9 +315,84 @@
     </div>
   </div>
 
+  <!-- Supabase Team Sync & Identity Modal -->
+  <div id="syncModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="syncModalTitle">
+    <div class="small-modal sync-modal">
+      <div class="small-modal-header">
+        <h2 id="syncModalTitle">☁️ ซิงค์บอร์ดแบบ Real-time (Supabase)</h2>
+        <button type="button" id="syncModalClose" class="icon-btn">✕</button>
+      </div>
+
+      <div id="syncStatusBox" class="sync-status-box">
+        กำลังตรวจสอบสถานะการเชื่อมต่อ...
+      </div>
+
+      <form id="syncForm" class="small-modal-body">
+        <div class="form-field">
+          <label>เลือกชื่อของคุณ (แสดงเวลาแก้ไข &amp; สถานะออนไลน์)</label>
+          <div class="identity-pills" id="identityPills">
+            <button type="button" class="id-pill" data-pick-actor="🎨 Por">🎨 Por</button>
+            <button type="button" class="id-pill" data-pick-actor="⚙️ Syn">⚙️ Syn</button>
+            <button type="button" class="id-pill" data-pick-actor="🧊 Moomin">🧊 Moomin</button>
+          </div>
+          <input type="text" id="syncActorInput" placeholder="หรือพิมพ์ชื่อเอง เช่น Dev4..." maxlength="36" />
+        </div>
+
+        <div class="form-field">
+          <label for="syncPinInput">รหัสผ่านทีม (Team PIN — ป้องกันคนนอกแก้ไข)</label>
+          <input type="password" id="syncPinInput" placeholder="ใส่ Team PIN (ค่าเริ่มต้นจาก SQL: RRC2026)" autocomplete="off" />
+        </div>
+
+        <details id="syncConnDetails" class="sync-details">
+          <summary>🔧 ตั้งค่าการเชื่อมต่อ Supabase (Project URL &amp; Anon Key)</summary>
+          <div class="sync-details-body">
+            <div class="form-field">
+              <label for="syncUrlInput">Supabase Project URL</label>
+              <input type="text" id="syncUrlInput" placeholder="https://xxxxxxxxxxxx.supabase.co" />
+            </div>
+            <div class="form-field">
+              <label for="syncKeyInput">Supabase Anon / Publishable Key</label>
+              <input type="text" id="syncKeyInput" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." />
+            </div>
+            <div class="form-field">
+              <label for="syncBoardIdInput">Board Room ID</label>
+              <input type="text" id="syncBoardIdInput" value="main" placeholder="main" />
+            </div>
+            <p class="sync-hint">
+              💡 ใส่ URL และ Anon Key ในไฟล์ <code>supabase-config.js</code> บน GitHub เพื่อให้ทุกคนในทีมเชื่อมต่ออัตโนมัติโดยไม่ต้องกรอกเอง
+            </p>
+          </div>
+        </details>
+
+        <div class="modal-footer">
+          <button type="button" id="syncForcePushBtn" class="btn btn-ghost hidden" title="อัปโหลดข้อมูลบอร์ดปัจจุบันขึ้นฐานข้อมูล Supabase">⬆️ ส่งข้อมูลขึ้น Cloud</button>
+          <div class="modal-footer-right">
+            <button type="button" id="syncCancelBtn" class="btn btn-ghost">ปิด</button>
+            <button type="submit" class="btn btn-primary">🔗 เชื่อมต่อ &amp; ปลดล็อก</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Live Activity Feed Modal -->
+  <div id="activityModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="activityModalTitle">
+    <div class="small-modal activity-modal">
+      <div class="small-modal-header">
+        <h2 id="activityModalTitle">📜 ประวัติการอัปเดตล่าสุดของทีม</h2>
+        <button type="button" id="activityModalClose" class="icon-btn">✕</button>
+      </div>
+      <div id="activityList" class="activity-list">
+        <div class="activity-empty">ยังไม่มีประวัติการอัปเดต</div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Container -->
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./supabase-config.js"></script>
   <script src="./default-data.js"></script>
   <script src="./app.js"></script>
 </body>
