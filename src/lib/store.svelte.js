@@ -7,6 +7,7 @@ const LOCAL_THEMES_KEY = 'glassboard_local_themes_v1';
 const LOCAL_PREFS_KEY = 'glassboard_user_prefs_v1';
 const LOCAL_USERS_KEY = 'glassboard_users_v1';
 const LOCAL_SESSION_KEY = 'glassboard_session_v1';
+const PENDING_JOIN_KEY = 'glassboard_pending_join_v1';
 const REST_SYNC_INTERVAL_MS = 4000;
 
 export { BOARD_TEMPLATES, AVATAR_PRESETS };
@@ -361,10 +362,16 @@ function createAppStore() {
     const resolved = {
       id: authUser.id,
       email: authUser.email,
-      displayName: prof?.display_name || meta.display_name || (authUser.email || 'User').split('@')[0],
+      displayName:
+        prof?.display_name ||
+        meta.display_name ||
+        meta.full_name ||
+        meta.name ||
+        (authUser.email || 'User').split('@')[0],
       roleTag: prof?.role_tag || meta.role_tag || 'Member',
       avatarEmoji: prof?.avatar_emoji || meta.avatar_emoji || '✨',
       avatarColor: prof?.avatar_color || meta.avatar_color || '#007aff',
+      avatarUrl: meta.avatar_url || meta.picture || '',
       isCloud: true
     };
 
@@ -664,6 +671,18 @@ function createAppStore() {
     }
 
     syncBodyTheme();
+  }
+
+  function loginWithOAuth(provider = 'google') {
+    if (!cloud.configured) {
+      throw new Error('OAuth ต้องใช้งานในโหมด Supabase Cloud');
+    }
+    if (pendingInviteCode) {
+      try {
+        sessionStorage.setItem(PENDING_JOIN_KEY, pendingInviteCode);
+      } catch {}
+    }
+    supabaseRest.auth.signInWithOAuth(provider);
   }
 
   async function login(email, password) {
@@ -1261,11 +1280,19 @@ function createAppStore() {
   }
 
   async function bootstrap() {
-    // Capture ?join=CODE invite parameter if present
+    // Capture ?join=CODE invite parameter (or restore after OAuth redirect)
     const params = new URLSearchParams(window.location.search);
     const joinParam = params.get('join');
     if (joinParam && joinParam.trim()) {
       pendingInviteCode = joinParam.trim().toUpperCase();
+    } else {
+      try {
+        const savedJoin = sessionStorage.getItem(PENDING_JOIN_KEY);
+        if (savedJoin) {
+          pendingInviteCode = savedJoin.trim().toUpperCase();
+          sessionStorage.removeItem(PENDING_JOIN_KEY);
+        }
+      } catch {}
     }
 
     initCloudClient();
@@ -1350,6 +1377,7 @@ function createAppStore() {
     cardMatchesFilters,
 
     login,
+    loginWithOAuth,
     register,
     resendConfirmationEmail,
     requestPasswordReset,

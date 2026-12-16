@@ -91,6 +91,15 @@ function translateAuthError(rawMsg, errorCode = '') {
   if (lower.includes('signup is disabled')) {
     return { code: 'signup_disabled', message: 'ระบบปิดการสมัครสมาชิกชั่วคราว' };
   }
+  if (lower.includes('provider is not enabled') || lower.includes('unsupported provider')) {
+    return {
+      code: 'provider_disabled',
+      message: 'ยังไม่ได้เปิดใช้งาน Google OAuth ใน Supabase Dashboard (Authentication → Providers → Google)'
+    };
+  }
+  if (lower.includes('access_denied')) {
+    return { code: 'access_denied', message: 'ยกเลิกการเข้าสู่ระบบด้วย Google' };
+  }
   return { code: code || 'auth_error', message: msg || 'เกิดข้อผิดพลาดในการยืนยันตัวตน' };
 }
 
@@ -252,6 +261,15 @@ export const supabaseRest = {
       }
 
       return null;
+    },
+
+    signInWithOAuth(provider = 'google', redirectTo = getAppRedirectUrl()) {
+      if (!isSupabaseConfigured()) {
+        throw new Error('Supabase REST API ยังไม่ได้ตั้งค่าใน .env');
+      }
+      const params = new URLSearchParams({ provider });
+      if (redirectTo) params.set('redirect_to', redirectTo);
+      window.location.assign(`${SUPABASE_URL}/auth/v1/authorize?${params.toString()}`);
     },
 
     async signInWithPassword(email, password) {

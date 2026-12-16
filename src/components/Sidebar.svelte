@@ -34,7 +34,11 @@
       onclick={() => { store.mobileSidebarOpen = false; store.ui.profileModalOpen = true; }}
     >
       <div class="user-avatar" style="background: {store.currentUser.avatarColor || 'var(--accent-primary)'}">
-        {store.currentUser.avatarEmoji || '✨'}
+        {#if store.currentUser.avatarUrl}
+          <img src={store.currentUser.avatarUrl} alt={store.currentUser.displayName} referrerpolicy="no-referrer" />
+        {:else}
+          {store.currentUser.avatarEmoji || '✨'}
+        {/if}
       </div>
       <div class="user-info">
         <div class="user-name-row">

@@ -93,7 +93,11 @@
 
           <div class="welcome-card liquid-glass-strong">
             <div class="welcome-avatar" style="background: {store.currentUser.avatarColor || 'var(--accent-primary)'}">
-              {store.currentUser.avatarEmoji || '✨'}
+              {#if store.currentUser.avatarUrl}
+                <img src={store.currentUser.avatarUrl} alt={store.currentUser.displayName} referrerpolicy="no-referrer" />
+              {:else}
+                {store.currentUser.avatarEmoji || '✨'}
+              {/if}
             </div>
             <h1 class="welcome-title">ยินดีต้อนรับ, {store.currentUser.displayName}!</h1>
             <p class="welcome-subtitle">
